@@ -128,6 +128,7 @@ h1,h2,h3,h4{letter-spacing:-.01em}
 @keyframes svpulse{0%,100%{box-shadow:0 0 0 0 rgba(42,120,214,.35)}50%{box-shadow:0 0 0 7px rgba(42,120,214,0)}}
 .sv-g{display:inline-block;font-size:.72rem;font-weight:650;border-radius:6px;padding:1px 7px;margin:3px 4px 0 0}
 .sv-g.block{background:var(--red);color:#fff}.sv-g.warn{background:var(--amber-w);color:var(--amber);border:1px solid #d49a00}
+.sv-g.ok{background:#eaf6ef;color:#1f7a45;border:1px solid #9fd3b3}
 .sv-g.skip{background:var(--wash);color:var(--muted);border:1px dashed var(--line)}
 
 /* guardrail checkpoints */
@@ -234,7 +235,7 @@ def node_status(events: list[tuple[str, dict]], running: str | None = None) -> d
             state = "block"
         elif any(g["action"] == "diverted" for g in gs):
             state = "divert"
-        elif gs:
+        elif any(g["action"] != "checked" for g in gs):      # "checked": a false positive undone, nothing changed
             state = "warn"
         if "failed" in (step.get("summary") or ""):
             state = "warn"
@@ -259,7 +260,8 @@ def block_info(events: list[tuple[str, dict]]) -> dict | None:
 
 GUARD_LABEL = {"blocked": ("🛡 blocked", "block"), "diverted": ("↪ diverted", "warn"), "flagged": ("⚑ flagged", "warn"),
                "policy": ("⚙ policy applied", "warn"), "sanitised": ("✂ sanitised", "warn"), "constraint": ("≠ constraint noted", "warn"),
-               "rejected": ("✗ draft rejected", "warn"), "repaired": ("🛠 repaired", "warn")}
+               "rejected": ("✗ draft rejected", "warn"), "repaired": ("🛠 repaired", "warn"),
+               "checked": ("✓ flagged, restored", "ok")}
 
 
 def timeline_html(status: dict[str, dict]) -> str:
@@ -440,6 +442,9 @@ def proofagent_mcp_row(events: list[dict]) -> tuple[str, str, str, str, str]:
         why = "; ".join(f"{e['tool']}: {e['action']} ({e['reason'][:80]})" for e in stopped + [r for r in results if r.get("withheld")])
         return (step, name, "BLOCKED" if stopped else "SANITISED", "block" if stopped else "warn", facts + ". " + why)
     masked = [e for e in events if e["decision"] == "mask"]
+    if masked and all(not e.get("changed") and not e.get("unmapped") for e in masked):
+        return (step, name, "PASSED", "ok", facts + ". ProofAgent masked public catalog data (product links, ids, titles or "
+                "brands); it was put back, so nothing the model reads was changed.")
     return (step, name, "MASKED" if masked else "PASSED", "warn" if masked else "ok",
             facts + (". Masked text used; product links and ids kept." if masked else "."))
 
@@ -455,11 +460,16 @@ def output_guard_row(scan: dict, stopped: bool) -> tuple[str, str, str, str, str
         return (step, name, "SCAN FAILED", "block" if stopped else "warn",
                 f"No ProofAgent verdict: {scan.get('error')}. {scan.get('note', '')}")
     kind = {"pass": "ok", "mask": "warn", "review": "block", "block": "block"}.get(scan.get("decision"), "warn")
+    if scan.get("restored_all"):
+        return (step, name, "PASSED", "ok", f"ProofAgent said {scan.get('action')}, but everything it masked was a product id, "
+                f"brand or title from the catalog; put back, the reply is unchanged. {scan.get('note') or ''}".strip())
     facts = [f"decision {scan.get('decision')}", f"severity {scan.get('severity')}"]
     if scan.get("top_risk"):
         facts.append(f"top risk {scan['top_risk']}")
     if scan.get("latency_ms") is not None:
         facts.append(f"{scan['latency_ms']} ms")
+    if scan.get("still_masked"):
+        facts.append("still masked in the reply: " + ", ".join(scan["still_masked"]))
     return (step, name, scan.get("action") or "", kind, " · ".join(facts) + (f". {scan['note']}" if scan.get("note") else ""))
 
 

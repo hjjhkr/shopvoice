@@ -123,3 +123,41 @@ def test_output_guard_blocks_masks_and_skips_fixed_replies(monkeypatch):
     monkeypatch.setattr(nodes, "scan", lambda t, d: called.append(t))
     out = nodes.output_guard_node({"final_text": "I can't help with that.", "intent": {"task": "unsafe"}})
     assert called == [] and "fixed wording" in out["steps"][0]["summary"]
+
+
+def test_a_mask_over_public_catalog_data_only_shows_as_checked(monkeypatch):
+    """A MASK that only hit links, ids or titles is undone completely: it is shown as checked, not as a warning."""
+    from voice_agent.graph import nodes
+    events = []
+    GuardedToolClient(FakeClient([GOOD]), events, nano=FakeNano()).call_tool("web.search", {"query": "affresh price"})
+    assert events[-1]["decision"] == "mask" and events[-1]["changed"] == 0          # the masked URL was put back
+    with_pii = dict(GOOD, snippet=GOOD["snippet"] + " Contact a@b.test")
+    events2 = []
+    GuardedToolClient(FakeClient([with_pii]), events2, nano=FakeNano()).call_tool("web.search", {"query": "affresh price"})
+    assert events2[-1]["changed"] == 1                                              # a real mask in the text the model reads
+
+    text = "My top pick is the Affresh spray at $4.95.\n\n1. Affresh [doc_id: hh23-B088HZ8M39] https://shop.test/a"
+    masked = text.replace("hh23-B088HZ8M39", "[ACCOUNT_ID:ORDER_ID#1]")
+    monkeypatch.setattr(nodes, "scan", lambda t, d: GuardResult(source="mock", decision="mask", action="MASK", text=masked, masked=True))
+    out = nodes.output_guard_node(_state(text))
+    step = out["steps"][0]
+    assert "final_text" not in out and out["output_scan"]["restored_all"]           # reply untouched
+    assert [g["action"] for g in step["detail"]["guard"]] == ["checked"]
+
+
+def test_a_product_id_masked_inside_a_link_is_put_back(monkeypatch):
+    """Nano sometimes masks the ASIN inside a product URL as an order id; the link must not break."""
+    from voice_agent.graph import nodes
+    text = "Top pick: HOWARD cleaner, $9.99.\n\n1. HOWARD [doc_id: hh23-B0912ZQLD5] https://www.amazon.com/dp/B0912ZQLD5"
+    masked = text.replace("dp/B0912ZQLD5", "dp/[ACCOUNT_ID:ORDER_ID#1]")
+    state = dict(_state(text), evidence=[{"doc_id": "hh23-B0912ZQLD5", "title": "HOWARD SSC016 Stainless Steel Cleaner",
+                                          "url": "https://www.amazon.com/dp/B0912ZQLD5"}])
+    monkeypatch.setattr(nodes, "scan", lambda t, d: GuardResult(source="mock", decision="mask", action="MASK", text=masked, masked=True))
+    out = nodes.output_guard_node(state)
+    assert "final_text" not in out and out["output_scan"]["restored_all"]
+    named = text.replace("cleaner,", "cleaner for Jane Doe,")
+    monkeypatch.setattr(nodes, "scan", lambda t, d: GuardResult(source="mock", decision="mask", action="MASK",
+                                                                 text=named.replace("Jane Doe", "[PERSON:FULL_NAME#1]"), masked=True))
+    out = nodes.output_guard_node(dict(state, final_text=named))
+    assert out["output_scan"]["still_masked"] == ["[PERSON:FULL_NAME#1]"]
+    assert out["steps"][0]["detail"]["guard"][0]["action"] == "sanitised"
