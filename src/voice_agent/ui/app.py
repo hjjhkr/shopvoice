@@ -24,6 +24,7 @@ from voice_agent.graph.nodes import web_available
 from voice_agent.llm import llm_status
 from voice_agent.pipeline import AgentSession
 from voice_agent.runtime_guard import checkpoints as proofagent_checkpoints, last_usage
+from voice_agent.ui import live
 
 st.set_page_config(page_title="ShopVoice · voice product discovery", page_icon="🎙", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -524,7 +525,7 @@ def card_asr(update, detail, state):
         st.markdown(f"> {asr.get('text') or '*(nothing recognised)*'}")
         st.caption(f"{asr.get('provider')}:{asr.get('model')} · audio {asr.get('duration')} s · language {asr.get('language')}")
         if asr.get("segments"):
-            st.dataframe(pd.DataFrame(asr["segments"]), hide_index=True, use_container_width=True)
+            st.dataframe(pd.DataFrame(asr["segments"]), hide_index=True, width="stretch")
     else:
         st.caption("Typed input: speech recognition was skipped.")
 
@@ -589,7 +590,7 @@ def card_planner(update, detail, state):
              "filters": ", ".join(f"{k}={s[k]}" for k in ("max_price", "min_price", "brand", "category", "min_rating") if s.get(k) not in (None, "")) or "–",
              "purpose": s.get("purpose") or ""} for s in plan.get("steps") or []]
     if rows:
-        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
     st.markdown(" ".join([chip("tools discovered via MCP", ", ".join(detail.get("discovered_tools") or [])),
                           chip("planned by", detail.get("source", "?")),
                           chip("uses live web", "yes" if plan.get("use_web") else "no")]), unsafe_allow_html=True)
@@ -607,7 +608,7 @@ def card_retriever(update, detail, state):
             "tool": c["tool"], "issued by": c["origin"],
             "arguments": json.dumps({k: v for k, v in c["args"].items() if k != "top_k"}),
             "results": c["count"], "ms": c.get("ms"), "error": c.get("error") or ""} for c in calls]),
-            hide_index=True, use_container_width=True)
+            hide_index=True, width="stretch")
     pa = detail.get("proofagent_mcp") or []
     if pa:
         st.markdown("<div class='sv-label'>ProofAgent MCP checks · our code calls them before and after every tool call</div>",
@@ -616,7 +617,7 @@ def card_retriever(update, detail, state):
             "ProofAgent MCP tool": e["mcp_tool"], "for": e.get("tool"), "action": e["action"],
             "results in -> out": (f"{e.get('results_in')} -> {e.get('results_out')}" if e["checkpoint"] == "tool_result" else "-"),
             "reason": (e.get("reason") or "")[:120], "ms": e.get("latency_ms")} for e in pa]),
-            hide_index=True, use_container_width=True)
+            hide_index=True, width="stretch")
     evidence = update.get("evidence") or []
     if evidence:
         st.markdown(f"<div class='sv-label'>Evidence kept · {len(evidence)} · the only product facts the Answerer may use</div>",
@@ -627,7 +628,7 @@ def card_retriever(update, detail, state):
             "rating": (f"{e['rating']:.1f} ({e.get('rating_count') or 0:,})" if e.get("rating") is not None else "–"),
             "brand": e.get("brand") or "–",
             "named by user": "yes" if e.get("named") else "", "note": e.get("budget_note") or ""} for e in evidence]),
-            hide_index=True, use_container_width=True)
+            hide_index=True, width="stretch")
     elif update.get("near_misses"):
         st.info("No product matched closely enough. Closest items (not matches): "
                 + "; ".join(n["title"][:50] for n in update["near_misses"]))
@@ -767,7 +768,7 @@ def render_answer(result: dict, autoplay: bool) -> None:
                 "Citation (doc_id)": r["doc_id"],
                 "Live source": r.get("live_url"),
             } for i, r in enumerate(recs, 1)]
-            st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True,
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
                          column_config={"Live source": st.column_config.LinkColumn(display_text="open"),
                                         "Why": st.column_config.TextColumn(width="large")})
             st.caption("* brand inferred from the product title. Ratings are the dataset's average stars and rating counts "
@@ -812,6 +813,8 @@ if "session" not in st.session_state:
     st.session_state.autoplay_turn = None
 
 st.markdown(CSS, unsafe_allow_html=True)
+live.collect(st.session_state)          # a background run that has ended becomes a turn
+busy = live.busy(st.session_state)
 
 # ------------------------------------------------------------------ view switch: one service, two renderings
 # Both views share the same AgentSession and the same list of turns: a request made in the Shopper view can be
@@ -852,7 +855,7 @@ st.markdown(
 with st.sidebar:
     st.header("Settings")
     speak = st.toggle("Speak the answer (TTS)", value=st.session_state.get("speak", True), key="speak")
-    if st.button("New conversation", use_container_width=True):
+    if st.button("New conversation", width="stretch", disabled=busy):
         st.session_state.session.reset()
         st.session_state.turns = []
         st.rerun()
@@ -870,8 +873,9 @@ with tab_chat:
         col_mic, col_text = st.columns([1, 2.2], gap="large")
         with col_mic:
             st.markdown("<div class='sv-label'>Speak</div>", unsafe_allow_html=True)
-            recording = st.audio_input("Record your request", label_visibility="collapsed")
-            upload = st.file_uploader("or upload a WAV / MP3", type=["wav", "mp3", "m4a"], label_visibility="collapsed")
+            recording = st.audio_input("Record your request", label_visibility="collapsed", disabled=busy)
+            upload = st.file_uploader("or upload a WAV / MP3", type=["wav", "mp3", "m4a"], label_visibility="collapsed",
+                                      disabled=busy)
             clip = recording or upload
             if clip is not None:
                 clip_id = f"{getattr(clip, 'name', 'rec')}-{clip.size}"
@@ -884,52 +888,48 @@ with tab_chat:
                         request_audio = f.name
         with col_text:
             st.markdown("<div class='sv-label'>or type</div>", unsafe_allow_html=True)
-            typed = st.chat_input("Ask for a product, a comparison, or a current price…")
+            typed = st.chat_input("Working on the last request…" if busy else "Ask for a product, a comparison, or a current price…",
+                                  disabled=busy)
             if typed:
                 request_text = typed
             st.markdown("<div class='sv-label' style='margin-top:.8rem'>Try an example</div>", unsafe_allow_html=True)
             cols = st.columns(2)
             for i, (tag, ex) in enumerate(EXAMPLES):
-                if cols[i % 2].button(f"**{tag}** · {ex}", key=f"ex{i}", use_container_width=True):
+                if cols[i % 2].button(f"**{tag}** · {ex}", key=f"ex{i}", width="stretch", disabled=busy):
                     request_text = ex
 
     # -------------------------------------------------------------- live run
-    if request_audio or request_text:
-        st.markdown(f"<div class='sv-bubble'><small>You</small>{esc(request_text or '🎙 audio clip')}</div>", unsafe_allow_html=True)
-        banner_slot = st.empty()
+    # The request runs on a background thread (live.py), so switching views mid-run does not cancel it; this panel
+    # redraws from the run's record twice a second, in whichever view is open.
+    if (request_audio or request_text) and not busy:
+        live.start(st.session_state, request_text, request_audio)
+        st.rerun()                  # redraw at once with the inputs locked
+    if st.session_state.get("run_error"):
+        st.error(f"The last request failed: {st.session_state.run_error}")
+
+    @st.fragment(run_every=live.POLL_SECONDS)
+    def live_panel() -> None:
+        if live.collect(st.session_state):
+            st.rerun()
+        run = st.session_state.get("live")
+        if run is None:
+            return
+        snap = run.snapshot()
+        events = snap.events
+        st.markdown(f"<div class='sv-bubble'><small>You</small>{esc(snap.text or '🎙 audio clip')}</div>", unsafe_allow_html=True)
+        st.markdown(banner_html(block_info(events)), unsafe_allow_html=True)
         left, right = st.columns([1.55, 1], gap="large")
         with right:
-            side_slot = st.empty()
+            render_side(node_status(events, snap.running), checkpoints(events, snap.state), " · live")
         with left:
             st.markdown("<div class='sv-label'>Working · intermediate results appear as each step finishes</div>", unsafe_allow_html=True)
-            feed = st.container()
-        events: list[tuple[str, dict]] = []
-        result: dict = {}
+            for i, ((node, update), state) in enumerate(zip(events, snap.states), 1):
+                card(i, node, update, state)
 
-        def paint(running: str | None, state: dict) -> None:
-            with side_slot.container():
-                render_side(node_status(events, running), checkpoints(events, state), " · live")
-            banner_slot.markdown(banner_html(block_info(events)), unsafe_allow_html=True)
+    if busy:
+        live_panel()
 
-        paint(None, {})
-        session: AgentSession = st.session_state.session
-        stream = session.stream_audio(request_audio, speak) if request_audio else session.stream_text(request_text, speak)
-        for ev in stream:
-            if ev["event"] == "start":
-                paint(ev["node"], result)
-            elif ev["event"] == "end":
-                events.append((ev["node"], ev["update"]))
-                result = ev["state"]
-                paint(None, result)
-                with feed:
-                    card(len(events), ev["node"], ev["update"], ev["state"])
-            else:
-                result = dict(ev["state"])
-        st.session_state.turns.append({"result": result, "events": events})
-        st.session_state.autoplay_turn = len(st.session_state.turns) - 1
-        st.rerun()
-
-    if not st.session_state.turns:
+    if not st.session_state.turns and not busy:
         left, right = st.columns([1.55, 1], gap="large")
         with left:
             with st.container(border=True):
@@ -1024,11 +1024,11 @@ with tab_eval:
                 data = json.loads(stage.read_text(encoding="utf-8"))
                 st.metric("Checks passed", f"{data['passed']} / {data['total']}")
                 st.caption(f"LLM: {data['llm']} · {data['timestamp']}")
-                st.dataframe(pd.DataFrame(data["by_stage"]), hide_index=True, use_container_width=True)
+                st.dataframe(pd.DataFrame(data["by_stage"]), hide_index=True, width="stretch")
                 failed = [r for r in data["results"] if not r["passed"]]
                 if failed:
                     st.markdown("**Failed checks**")
-                    st.dataframe(pd.DataFrame(failed), hide_index=True, use_container_width=True)
+                    st.dataframe(pd.DataFrame(failed), hide_index=True, width="stretch")
             else:
                 st.info("Run `python eval/run_stage_checks.py` to produce stage-level results.")
     analysis = ROOT / "eval" / "FAILURE_ANALYSIS.md"

@@ -8,17 +8,20 @@ in silence is uncomfortable, so this view:
     products are being compared (with photos), whether live prices are being checked;
   * ends with a friendly answer: spoken summary with audio, product cards, "good to know" notes and quick follow-ups.
 Turns are stored in the same format as the developer view, so any request can be inspected there afterwards.
+The request itself runs in the background (``live.py``): switching to the developer view mid-run shows the same run
+live, step by step, and switching back shows the shopper's progress again.
 """
 from __future__ import annotations
 
 import html
 import re
 import tempfile
-import time
 from pathlib import Path
 from typing import Any
 
 import streamlit as st
+
+from voice_agent.ui import live
 
 CSS = """
 <style>
@@ -232,7 +235,7 @@ def follow_ups(result: dict) -> list[str]:
     return out[:3]
 
 
-def render_turn(turn: dict, idx: int, latest: bool, autoplay: bool) -> None:
+def render_turn(turn: dict, idx: int, latest: bool, autoplay: bool, busy: bool = False) -> None:
     result = turn["result"]
     said = result.get("transcript") or "(I didn't catch that)"
     st.markdown(bubble("user", esc(said)), unsafe_allow_html=True)
@@ -263,7 +266,7 @@ def render_turn(turn: dict, idx: int, latest: bool, autoplay: bool) -> None:
         if sugg:
             cols = st.columns(len(sugg))
             for i, s in enumerate(sugg):
-                if cols[i].button(s, key=f"sug{idx}-{i}", use_container_width=True):
+                if cols[i].button(s, key=f"sug{idx}-{i}", width="stretch", disabled=busy):
                     st.session_state.pending_request = s
                     st.rerun()
 
@@ -271,25 +274,31 @@ def render_turn(turn: dict, idx: int, latest: bool, autoplay: bool) -> None:
 # ------------------------------------------------------------------ page
 def render(settings: Any) -> None:
     st.markdown(CSS, unsafe_allow_html=True)
-    turns = st.session_state.turns
-    autoplay_turn = st.session_state.get("autoplay_turn")
-    st.session_state.autoplay_turn = None
-    typed = st.chat_input("Ask about a product, a price, or a comparison…")      # pinned to the bottom of the page
-    request_text = typed or st.session_state.pop("pending_request", None)
+    ss = st.session_state
+    turns = ss.turns
+    busy = live.busy(ss)
+    autoplay_turn = ss.get("autoplay_turn")
+    ss.autoplay_turn = None
+    typed = st.chat_input("One moment, I'm still working on your last question…" if busy else
+                          "Ask about a product, a price, or a comparison…", disabled=busy)   # pinned to the bottom
+    request_text = typed or ss.pop("pending_request", None)
     # voice input: drawn first, at a fixed place, so it is not duplicated while a request runs
     request_audio = None
-    with st.popover("🎙 Speak instead", use_container_width=False):
-        clip = st.audio_input("Tap to record, tap again to stop", key="shop_mic")
+    with st.popover("🎙 Speak instead", width="content", disabled=busy):
+        clip = st.audio_input("Tap to record, tap again to stop", key="shop_mic", disabled=busy)
         if clip is not None:
             clip_id = f"shop-{clip.size}"
-            if clip_id != st.session_state.get("shop_last_audio"):
-                st.session_state.shop_last_audio = clip_id
+            if clip_id != ss.get("shop_last_audio"):
+                ss.shop_last_audio = clip_id
                 settings.audio_dir.mkdir(parents=True, exist_ok=True)
                 with tempfile.NamedTemporaryFile(delete=False, suffix=".wav", dir=settings.audio_dir) as f:
                     f.write(clip.getvalue())
                     request_audio = f.name
+    if (request_text or request_audio) and not busy:
+        live.start(ss, request_text, request_audio)
+        st.rerun()                  # redraw at once with the inputs locked and the progress bubble showing
 
-    if not turns and not request_text and not request_audio:
+    if not turns and not busy:
         # One block, so that when a question is sent the progress bubble takes its place without leftovers.
         with st.container():
             st.markdown('<div class="sh-hero"><div class="logo">🛍</div><h1>Hi, I\'m ShopVoice</h1>'
@@ -300,48 +309,41 @@ def render(settings: Any) -> None:
             st.markdown('<div class="sh-lab" style="text-align:center">Try asking</div>', unsafe_allow_html=True)
             cols = st.columns(2)
             for i, ex in enumerate(WELCOME):
-                if cols[i % 2].button(ex, key=f"w{i}", use_container_width=True):
-                    st.session_state.pending_request = ex
+                if cols[i % 2].button(ex, key=f"w{i}", width="stretch"):
+                    ss.pending_request = ex
                     st.rerun()
 
     for i, turn in enumerate(turns):
-        render_turn(turn, i, latest=(i == len(turns) - 1), autoplay=(i == autoplay_turn))
+        render_turn(turn, i, latest=(i == len(turns) - 1), autoplay=(i == autoplay_turn), busy=busy)
+    if ss.get("run_error") and not (turns and turns[-1]["result"].get("final_text") == live.FAILED_REPLY):
+        st.markdown(bubble("bot", esc(live.FAILED_REPLY), "safe"), unsafe_allow_html=True)   # failed before any step
+    if busy:
+        live_panel()
 
-    if request_text or request_audio:
-        run_request(request_text, request_audio)
 
-
-def run_request(text: str | None, audio: str | None) -> None:
-    """Run one request with live, shopper-friendly progress, then store it as a turn (same format as the developer view)."""
-    st.markdown(bubble("user", esc(text) if text else "🎙 Voice message"), unsafe_allow_html=True)
-    slot = st.empty()
-    started = time.time()
-    done: list[str] = []
+def progress_html(snap: live.Snapshot) -> str:
+    """The waiting bubble, rebuilt from everything the background run has recorded so far."""
+    done = [n for n, _ in snap.events]
     notes: list[str] = []
     previews: list[dict] = []
-    events: list[tuple[str, dict]] = []
-    result: dict = {}
-    slot.markdown(thinking_html(done, "asr" if audio else "router", ["Got it, one moment."], previews, started),
-                  unsafe_allow_html=True)
-    session = st.session_state.session
-    speak = st.session_state.get("speak", True)
-    stream = session.stream_audio(audio, speak) if audio else session.stream_text(text, speak)
-    for ev in stream:
-        if ev["event"] == "start":
-            slot.markdown(thinking_html(done, ev["node"], notes, previews, started), unsafe_allow_html=True)
-        elif ev["event"] == "end":
-            events.append((ev["node"], ev["update"]))
-            result = ev["state"]
-            done.append(ev["node"])
-            msg, prev = interim(ev["node"], ev["update"], ev["state"])
-            if msg and msg not in notes:
-                notes.append(msg)
-            if prev:
-                previews = prev
-            slot.markdown(thinking_html(done, None, notes, previews, started), unsafe_allow_html=True)
-        else:
-            result = dict(ev["state"])
-    slot.empty()
-    st.session_state.turns.append({"result": result, "events": events})
-    st.session_state.autoplay_turn = len(st.session_state.turns) - 1
-    st.rerun()
+    for (node, update), state in zip(snap.events, snap.states):
+        msg, prev = interim(node, update, state)
+        if msg and msg not in notes:
+            notes.append(msg)
+        if prev:
+            previews = prev
+    running = snap.running or (None if done else ("asr" if snap.audio else "input_guard"))
+    return thinking_html(done, running, notes or ["Got it, one moment."], previews, snap.started)
+
+
+@st.fragment(run_every=live.POLL_SECONDS)
+def live_panel() -> None:
+    """Redrawn twice a second while a request runs; when it ends, the page reruns and shows the answer."""
+    if live.collect(st.session_state):
+        st.rerun()
+    run = st.session_state.get("live")
+    if run is None:
+        return
+    snap = run.snapshot()
+    st.markdown(bubble("user", esc(snap.text) if snap.text else "🎙 Voice message"), unsafe_allow_html=True)
+    st.markdown(progress_html(snap), unsafe_allow_html=True)
