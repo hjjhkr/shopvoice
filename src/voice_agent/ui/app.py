@@ -813,6 +813,21 @@ if "session" not in st.session_state:
 
 st.markdown(CSS, unsafe_allow_html=True)
 
+# ------------------------------------------------------------------ view switch: one service, two renderings
+# Both views share the same AgentSession and the same list of turns: a request made in the Shopper view can be
+# inspected step by step in the Developer view.
+_, switch_col = st.columns([3, 2])
+with switch_col:
+    view = st.segmented_control("View", ["🛍 Shopper view", "🛠 Developer view"], key="view_choice",
+                                default="🛍 Shopper view", label_visibility="collapsed")
+if view is None:                                   # clicking the selected option deselects it: keep the last view
+    view = st.session_state.get("last_view", "🛍 Shopper view")
+st.session_state.last_view = view
+if view.endswith("Shopper view"):
+    from voice_agent.ui.shopper import render as render_shopper
+    render_shopper(settings)
+    st.stop()
+
 llm_ok, llm_text = llm_status()
 web_ok = web_available()
 pills = [
@@ -836,7 +851,7 @@ st.markdown(
 
 with st.sidebar:
     st.header("Settings")
-    speak = st.toggle("Speak the answer (TTS)", value=True)
+    speak = st.toggle("Speak the answer (TTS)", value=st.session_state.get("speak", True), key="speak")
     if st.button("New conversation", use_container_width=True):
         st.session_state.session.reset()
         st.session_state.turns = []

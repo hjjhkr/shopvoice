@@ -1,138 +1,194 @@
-# ShopVoice: agentic voice-to-voice assistant for product discovery
+<div align="center">
 
-A voice-to-voice, multi-agent shopping assistant. You ask a question out loud; it transcribes it, plans,
-retrieves grounded evidence from a private catalog of 25,000 household supplies (Amazon Reviews 2023) through an MCP server,
-optionally compares with live web results, checks its own answer, and speaks a short recommendation while the screen
-shows the comparison table, citations and the full agent trace.
+# 🛍️ ShopVoice
 
-```
-Voice -> ASR -> Input guard (ProofAgent API) -> Router -> Planner -> Retriever (MCP: rag.search / web.search,
-         each call and result checked over ProofAgent's MCP server) -> Answerer <-> Critic -> Output guard (ProofAgent API) -> TTS
-                                                                  evaluated end to end with ProofAgent
-```
+**An agentic voice-to-voice shopping assistant for household supplies**
 
-**Start with [index.html](index.html)**: an illustrated, single-file guide (works offline, light and dark themes) with the
-interactive architecture diagram, the Router's routes, three recorded runs you can step through, and the evaluation
-results. `python scripts/refresh_showcase.py` re-records the runs shown in it.
+Ask out loud, hear a grounded answer in under 15 seconds, and see every product it cites.
 
-| Requirement | Where |
+**English** · [简体中文](README.zh-CN.md)
+
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C)
+![MCP](https://img.shields.io/badge/MCP-2_servers-6E56CF)
+![ProofAgent](https://img.shields.io/badge/ProofAgent-9.39%2F10_SILVER-2A78D6)
+![Tests](https://img.shields.io/badge/tests-86_passing-2EA043)
+![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
+
+</div>
+
+---
+
+## ✨ At a glance
+
+| | |
 |---|---|
-| LangGraph multi-agent workflow | `src/voice_agent/graph/` |
-| ASR (Whisper) / TTS | `src/voice_agent/speech/` |
-| Agentic RAG, hybrid retrieval | `src/voice_agent/rag/store.py`, `graph/nodes.py` (retriever) |
-| MCP server with two tools | `src/voice_agent/mcp_server/`, [docs/MCP.md](docs/MCP.md) |
-| UI (Streamlit) | `src/voice_agent/ui/app.py` |
-| ProofAgent evaluation | `eval/`, [eval/README.md](eval/README.md), [eval/FAILURE_ANALYSIS.md](eval/FAILURE_ANALYSIS.md) |
-| ProofAgent Nano guardrails at input (API), during the run (MCP) and output (API) (optional, `PROOFAGENT_GUARD=on`) | `src/voice_agent/input_guard.py`, `src/voice_agent/runtime_guard.py`, [docs/INPUT_GUARD.md](docs/INPUT_GUARD.md) |
-| Prompt disclosure | [prompts/](prompts/README.md) |
-| Model-agnostic config | `.env.example`, `src/voice_agent/config.py`, `llm.py` |
+| 🎙 **Voice in, voice out** | Whisper speech recognition, a spoken answer of at most 15 seconds, plus cards on screen |
+| 🧠 **Multi-agent LangGraph** | Router → Planner → Retriever → Answerer ⇄ Critic, each step logged and shown |
+| 🔎 **Agentic RAG** | hybrid vector + BM25 search over **25,000** household products with ratings, self-correction and live-price reconciliation |
+| 🔌 **MCP** | our server exposes `rag.search` and `web.search`; ProofAgent's MCP server checks every call and result |
+| 🛡 **Guardrails in depth** | ProofAgent at input, during the run and on output, plus our own rules and a Critic |
+| 📊 **Evaluated** | 86 tests · retrieval benchmark (65 queries) · 186/186 stage checks · ProofAgent scorecard 9.39/10 |
+| 🔁 **Model-agnostic** | Claude, OpenAI, Ollama or a rules-only mode, switched in `.env` |
 
-## Quick start
+> **Start here:** open [`index.html`](index.html), an illustrated single-file guide with an interactive architecture
+> diagram and three recorded runs you can step through.
 
-Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/) (or plain `pip`). No system ffmpeg is needed. Tested on Windows and on macOS (Apple Silicon, Python 3.12).
+---
 
-```bash
-# 1. environment (Windows: scripts\setup.ps1)
-./scripts/setup.sh                 # venv + pip install -e ".[eval,dev]" + creates .env
-source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
+## 🖥 Two views, one service
 
-# 2. configure: edit .env (LLM provider/model + key; optional web search key)
+The local app (`scripts/run_ui`) serves **one page with two renderings**, switched at the top. Both share the same
+conversation: any request asked in the Shopper view can be inspected step by step in the Developer view.
 
-# 3. data + index (streams the public Hugging Face metadata, then about 8 minutes of CPU embedding)
-./scripts/build_index.sh           # = download_hh2023 (once) + data.ingest + rag.store --build
+| 🛍 **Shopper view**: what a customer sees | 🛠 **Developer view**: what we debug and grade |
+|---|---|
+| A clean chat with product photos, prices, star ratings and "the listing says" claims. While the agent works, a progress checklist and **interim replies** appear as each step finishes, so 15-30 seconds never feels like a frozen screen. | Every node's intermediate result, the MCP tool-call table, ProofAgent verdicts, a guardrail checkpoint panel, the comparison table, citations and the evaluation evidence. |
+| <img src="docs/assets/shopper-progress.jpg" width="420" alt="Shopper view while working: progress checklist, interim replies and candidate previews"> | <img src="docs/assets/developer-blocked.jpg" width="420" alt="Developer view: the same request blocked at step 2 by the ProofAgent input guard"> |
+| <img src="docs/assets/shopper-answer.jpg" width="420" alt="Shopper view answer with product cards"> | <img src="docs/assets/shopper-safety.jpg" width="420" alt="Shopper view: a friendly safety reply to a chemical-mixing question"> |
 
-# 4. run
-./scripts/run_ui.sh                # Streamlit UI at http://localhost:8501
-python -m voice_agent.pipeline "Recommend an eco-friendly stainless steel cleaner under fifteen dollars"
-python -m voice_agent.pipeline --audio question.wav --speak
-python scripts/mcp_smoke.py        # MCP discovery + one call per tool
+**How the waiting is handled in the Shopper view**
 
-# 5. evaluate
-python -m pytest                   # 83 tests, no LLM needed (+10 opt-in live ProofAgent Nano tests)
-python eval/run_retrieval_eval.py  # retrieval benchmark + ablation, no LLM (about 30 s)
-python eval/run_stage_checks.py    # stage-level checks (add --voice for TTS -> ASR -> agent -> TTS)
-python eval/run_proofagent.py      # ProofAgent scorecard -> eval/results/
+```mermaid
+flowchart LR
+    Q([You ask]) --> A["Instant acknowledgement<br/>Got it, one moment"]
+    A --> B["Understand<br/>Looking for stainless steel cleaner<br/>under $15, ideally eco-friendly"]
+    B --> C["Search<br/>Found 6 good matches:<br/>photo previews of the candidates"]
+    C --> D["Compare<br/>Double-checking prices and facts"]
+    D --> E(["Answer<br/>spoken summary + product cards<br/>+ quick follow-ups"])
+    classDef s fill:#eaf2fd,stroke:#2a78d6,color:#123;
+    class A,B,C,D s
 ```
 
-> **Windows path limit.** If the project sits in a deep folder, create the virtual environment at a short path
-> (`scripts\setup.ps1 -Venv C:\venvs\shopvoice`), otherwise package installs fail at 260 characters.
+A moving progress bar and the four phases (Understand · Search · Compare · Reply) show the page is alive between
+updates; internal details (doc ids, tool names, guard categories) never reach the customer.
 
-### Choosing the model (model-agnostic)
+---
 
-Nothing in the code names a provider. Two variables select any LangChain chat model:
+## 🏗 Architecture
 
-| `.env` | Effect |
-|---|---|
-| `LLM_PROVIDER=openai` `LLM_MODEL=gpt-4.1-mini` | OpenAI (`OPENAI_API_KEY`) |
-| `LLM_PROVIDER=anthropic` `LLM_MODEL=claude-haiku-5-5` | Anthropic (`ANTHROPIC_API_KEY`); `claude-sonnet-5-5` for more capability |
-| `LLM_PROVIDER=ollama` `LLM_MODEL=qwen3:14b` | local open-weight model, no key |
-| `LLM_PROVIDER=google_genai` / `bedrock_converse` | install the matching `langchain-*` package |
-| `LLM_PROVIDER=rules` | no model: every node uses its deterministic fallback (tests, offline demo) |
+```mermaid
+flowchart TB
+    subgraph IN["🎙 Input"]
+        mic([Mic / upload / text]) --> asr["ASR<br/>faster-whisper"]
+    end
+    asr --> ig{"Input guard<br/>ProofAgent API"}
+    ig -- "block / review" --> direct
+    ig -- "pass / masked" --> router
 
-Structured outputs use function calling and the Retriever binds the MCP tools with `bind_tools`, so tool calling
-stays enabled on every provider. One provider difference is handled in `llm.py`, not in the nodes: current Claude
-models reject a forced `tool_choice`, so for Claude the schema is offered as a tool with `tool_choice=auto` and the
-prompt asks for the call (`LLM_STRUCTURED_MODE=auto`); other providers force the schema tool (`forced`). No sampling
-temperature is sent unless `LLM_TEMPERATURE` is set. A hosted provider with no API key is reported in the UI and
-the pipeline runs on its rule-based fallbacks rather than failing. Every call has an output cap and a timeout
-(`LLM_MAX_TOKENS`, `LLM_TIMEOUT_SECONDS`). ASR, TTS,
-embeddings and web search are swapped the same way (`ASR_PROVIDER`, `TTS_PROVIDER`, `EMBEDDING_PROVIDER`,
-`WEB_SEARCH_PROVIDER`); see [.env.example](.env.example).
+    subgraph AGENT["🧠 LangGraph agent"]
+        router{"Router<br/>intent · constraints · safety"}
+        router -- "unsafe / unclear / off-topic" --> direct["Direct reply<br/>fixed wording"]
+        router -- "product task" --> planner["Planner<br/>which tools, which filters"]
+        planner --> retriever["Retriever<br/>agentic tool loop"]
+        retriever --> answerer["Answerer<br/>≤ 3 picks · ≤ 45-word summary"]
+        answerer --> critic{"Critic<br/>rules + LLM"}
+        critic -- "revise once" --> answerer
+        critic -- "approve / repair" --> finalize["Finalize<br/>caveats · citations"]
+    end
 
-## Data preprocessing and indexing
+    subgraph TOOLS["🔌 MCP"]
+        mcp[("ShopVoice MCP server<br/>rag.search · web.search")]
+        pa[("ProofAgent MCP server<br/>check_tool_call · check_tool_result")]
+    end
+    retriever <--> mcp
+    retriever -.->|every call and result| pa
 
-**Source.** [Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023) (McAuley Lab;
-Hou et al., "Bridging Language and Items for Retrieval and Recommendation", arXiv:2403.03952, 2024), category
-Health & Household, sub-tree **Household Supplies**: cleaning, laundry, dishwashing, cleaning tools, paper and plastic,
-air fresheners, batteries, pest control. The course allowed this dataset in place of the Amazon Product Dataset 2020
-used at first; the 2020 file was 67% toys and had no ratings, brands or ingredients (kept in git history).
+    finalize --> og{"Output guard<br/>ProofAgent API"}
+    direct --> og
+    og --> tts["TTS<br/>≤ 15 s audio"]
+    tts --> out([Speech + screen])
 
-`voice_agent/data/download_hh2023.py` streams the 2.5 GB category metadata once (about 3 minutes) and keeps only
-Household Supplies items that have a price, a title and at least 10 ratings: 58,218 of 797,563 products.
-`voice_agent/data/ingest.py` maps them to the project schema and writes `data/processed/products.parquet`:
+    classDef guard fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
+    classDef llm fill:#eaf2fd,stroke:#2a78d6,color:#0b2545;
+    classDef tool fill:#f1ecfd,stroke:#6e56cf,color:#24124a;
+    class ig,og,pa guard
+    class router,planner,retriever,answerer,critic llm
+    class mcp tool
+```
 
-| Target field | Source | What the pipeline does |
-|---|---|---|
-| id, sku, url | `parent_asin` | `doc_id = hh23-<ASIN>`; url is the amazon.com product page |
-| title, category, price | `title`, `categories`, `price` (USD when crawled in 2023) | category path kept; the third level ("Laundry", "Household Cleaning") is the top category |
-| rating, rating count | `average_rating`, `rating_number` | used as given, never estimated: every product has both (median 378 ratings, mean 4.46 stars) |
-| brand | `details.Brand` (90%), `details.Manufacturer` (8.6%), `store` (1.4%) | the title is a last resort (0.1%, flagged `brand_inferred`) |
-| features, description | `features`, `description`, `details` | scent, item form, uses, volume, unit count and size are added to the indexed text |
-| listing claims (extra) | title, features, `details` "Material Feature" | "plant-based", "fragrance-free", "phosphate-free", "safer choice", ... for 38.5% of products. They are the seller's wording, so the assistant reports them as "the listing says", never as certifications |
-| ingredients | `details` keys naming ingredients | only **31 of 58,218** listings name any, so ingredients are effectively absent and the assistant says so. For physical goods (brushes, sponges, bags, plates) the field holds materials instead (48% of products); for cleaners it is left empty, because their titles and features name the surfaces they clean ("stainless steel cleaner"), not what they are made of |
-| unit price | `Item Volume`, `Item Weight`, `Unit Count`, `Size` | `price_per_oz` for 75% of products, `price_per_count` (pods, wipes, bags) for 30% |
-| reviews | review files (11 GB) | not used: the average rating and rating count come with the metadata, and the assistant never quotes review text |
+<details>
+<summary><b>What each node does</b> (click to expand)</summary>
 
-Curation: Amazon files 3,681 tobacco listings (rolling papers, hookah parts) under Household Supplies; they are
-excluded as age-restricted. Repeat listings of one product are merged by title, and the **25,000 most-rated
-products** are kept (`MAX_PRODUCTS`): Paper & Plastic 6,859, Cleaning Tools 5,432, Household Cleaning 4,052,
-Batteries 2,594, Laundry 2,425, Lighters & Matches 1,159, Tissues & Toilet Paper 749, Air Fresheners 745,
-Dishwashing 487, Pest Control 214, other 284. Prices run from $0.85 to $759.99 (median $16.89).
+| Node | Job | Prompt | Enforced in code |
+|---|---|---|---|
+| `asr` | faster-whisper (local) or OpenAI transcription, with segment timestamps | – | an empty transcript becomes "didn't catch that" |
+| `input_guard` | ProofAgent Nano `POST /v1/scan` on the message | – | block / review / failed scan → fixed reply, nothing else runs |
+| `router` | task, budget, brand, material, rating floor, preferences, live-price wish, safety flag; resolves follow-ups | [`router.md`](prompts/router.md) | regex guardrail runs first; a spoken budget is never lost; "stainless steel cleaner" names a surface, not a material |
+| `planner` | `rag.search` always, `web.search` only for current price or stock | [`planner.md`](prompts/planner.md) | budget and brand copied into filters; at most 4 steps |
+| `retriever` | the LLM calls MCP tools (up to 3 rounds), self-corrects, reconciles live and catalog data | [`retriever.md`](prompts/retriever.md) | tool allow-list; constraints re-applied; ProofAgent MCP checks; tool text sanitised |
+| `answerer` | up to 3 picks by `doc_id`, one-sentence reasons, spoken summary, caveats | [`answerer.md`](prompts/answerer.md) | product facts are copied from evidence, never generated |
+| `critic` | grounding, constraints, conflicts, safety, completeness | [`critic.md`](prompts/critic.md) | prices and ratings must match evidence; review content and unsupported claims are blocked |
+| `finalize` | mandatory caveats and citations; evidence-only repair after a failed revision | – | all of it |
+| `output_guard` | ProofAgent Nano `POST /v1/scan` on the reply | – | block → safe reply; mask → masked text with citations restored |
+| `tts` | pyttsx3 (offline) or OpenAI | – | audio measured and trimmed to ≤ 15 s |
 
-**Index.** `voice_agent/rag/store.py` embeds `title + features + description + brand + category` into a persistent
-Chroma collection (cosine). Embeddings default to all-MiniLM-L6-v2 running locally through onnxruntime
-(`EMBEDDING_PROVIDER=local`); Ollama and OpenAI embeddings are drop-in alternatives. Metadata stored per vector:
-price, brand, top category, sku, rating, rating count.
+</details>
 
-**Hybrid retrieval.**
-1. Metadata filters (price range, brand, category, rating) are applied to both retrievers. Numeric filters are pushed
-   down into Chroma; brand matching is case-, punctuation- and `&`/`and`-insensitive, so the spoken "Arm and
-   Hammer" matches the catalog's "Arm & Hammer". When the filters leave at most 1,500 products (a brand, a rating
-   floor, a tight budget), every one of them is scored by vector similarity, so a filtered match cannot be missed.
-2. Dense: Chroma vector search. Sparse: BM25 over the same text.
-3. Reciprocal rank fusion, then a light rerank by query-term coverage of the title.
-4. Each hit is labelled `relevance: strong | weak`. Vector search always returns nearest neighbours, so this label
-   is how the agent tells "no such product" from a match. Only strong hits become evidence.
+### One request, end to end
 
-**Retrieval quality.** `eval/run_retrieval_eval.py` benchmarks `rag.search` directly (no LLM) on 65 queries:
-- 16 that name a product ("Seventh Generation free and clear detergent") and 5 that only describe it;
-- 34 attribute requests ("stainless steel cleaner under $15", "AA batteries rated 4.5 or more"), where relevance is
-  a rule over catalog fields, written before any retrieval was run and then audited against every mode's top 5;
-- 10 requests for things the catalog does not sell (robot vacuum, laptop, dog food, toothpaste, earbuds...), most of
-  which share words with real products (robot-mop pads, lawn-mower batteries, carpet shampoo, espresso cups).
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Shopper
+    participant UI as Streamlit UI
+    participant G as LangGraph agent
+    participant PA as ProofAgent Nano
+    participant M as ShopVoice MCP
+    participant L as LLM (Claude Haiku)
 
-Each component is switched off in turn with `ProductStore.search(mode=...)`
-([results](eval/results/retrieval_eval.md), method in [eval/README.md](eval/README.md#retrieval-benchmark)):
+    U->>UI: "Eco-friendly stainless steel cleaner under $15"
+    UI-->>U: Got it, one moment
+    UI->>G: stream(transcript)
+    G->>PA: API scan (input)
+    PA-->>G: PASS
+    G->>L: Router, Planner
+    UI-->>U: Looking for stainless steel cleaner under $15…
+    loop each tool call
+        G->>PA: MCP check_tool_call
+        G->>M: rag.search / web.search
+        M-->>G: results
+        G->>PA: MCP check_tool_result
+    end
+    UI-->>U: Found 6 good matches (photo previews)
+    G->>L: Answerer, Critic
+    G->>PA: API scan (output)
+    G-->>UI: answer + audio
+    UI-->>U: spoken summary, product cards, follow-ups
+```
+
+---
+
+## 🔎 Agentic RAG
+
+```mermaid
+flowchart LR
+    q["Request + constraints"] --> f["Metadata filters<br/>price · brand · category · rating"]
+    f --> d["Dense<br/>Chroma, MiniLM"]
+    f --> s["Sparse<br/>BM25"]
+    d --> r["Reciprocal rank fusion<br/>+ title-coverage rerank"]
+    s --> r
+    r --> lab{"strong / weak<br/>relevance label"}
+    lab -- strong --> ev["Evidence"]
+    lab -- "none strong" --> sc["Self-correct<br/>simpler query · drop unmeetable rating floor"]
+    sc --> f
+    ev --> v["Verify<br/>product type · material · named product"]
+    v --> live["Live prices<br/>web.search + reconciliation"]
+    live --> ans["Answerer"]
+```
+
+- **Hybrid retrieval** with metadata filters on both retrievers. When filters leave ≤ 1,500 products, every one is
+  scored, so a filtered match cannot be missed.
+- **Relevance labels** decide "match" vs "not in the catalog": similarity alone is not enough, the request's words
+  must also be in the product, so "robot vacuum" does not accept a vacuum brush.
+- **Live reconciliation**: live results are matched to catalog products (ASIN, then title), every shop's offer is
+  kept, the lowest plausible in-stock price is reported, and a price gap above 10% is shown as a conflict with both
+  sources.
+- **Named products** ("check the Seventh Generation Free & Clear price") are looked up outside the budget filter and
+  labelled "above your budget" instead of "not found".
+
+<details>
+<summary><b>Retrieval benchmark</b> (65 queries, no LLM)</summary>
 
 | Mode | Named item Hit@1 | Described item Hit@5 | Attribute P@5 | Attribute nDCG@10 |
 |---|---|---|---|---|
@@ -141,231 +197,185 @@ Each component is switched off in turn with `ProductStore.search(mode=...)`
 | hybrid (RRF), no rerank | 0.75 | 0.80 | 0.99 | 0.931 |
 | **hybrid + title rerank (used)** | **0.94** | **0.80** | **0.99** | **0.951** |
 
-Per attribute query, the hybrid wins 15 / loses 2 against dense and 16 / 5 against BM25 (nDCG@10). BM25 alone is
-best on the 5 described items (long paraphrases with rare words); the hybrid is best everywhere else.
+`strong` label precision and recall: 0.994 / 0.994 on attribute queries; 1 of 10 no-match requests still gets a false
+match. Details: [eval/README.md](eval/README.md#retrieval-benchmark), results in
+[eval/results/retrieval_eval.md](eval/results/retrieval_eval.md).
 
-The `strong` label decides "match" versus "not in the catalog". Its thresholds were recalibrated for this catalog
-(F13): similarity alone is no longer enough, the request's words must also be in the product, so "robot vacuum" no
-longer accepts a vacuum brush. Strong precision and recall in the top 5 are both 0.994 on attribute queries; no
-relevant product is ever left without a strong label; 1 of the 10 no-match requests still gets a false match
-("shampoo for dry hair" -> a fabric spray whose title says "like dry shampoo for clothes"). On 36 further
-queries kept out of the calibration, no real product lost its label and false matches dropped.
+</details>
 
-## LangGraph architecture
+---
+
+## 🛡 Guardrails in depth
 
 ```mermaid
 flowchart LR
-    mic([Mic / upload]) --> asr[ASR<br/>Whisper]
-    asr --> guard{Input guard<br/>ProofAgent Nano}
-    guard -- block / review / scan failed --> direct
-    guard -- pass / masked text --> router{Router<br/>pattern guardrail,<br/>intent, constraints, safety}
-    router -- unsafe / unclear / off-topic --> direct[Respond direct<br/>fixed wording]
-    router -- product task --> planner[Planner<br/>sources + tool steps]
-    planner --> retriever[Retriever<br/>agentic tool loop]
-    retriever <--> mcp[(MCP server<br/>rag.search / web.search)]
-    retriever <-. check_tool_call / check_tool_result .-> pamcp[(ProofAgent<br/>MCP server)]
-    retriever --> answerer[Answerer<br/>picks + spoken summary]
-    answerer --> critic{Critic<br/>rules + LLM}
-    critic -- revise once --> answerer
-    critic -- approve / repair --> finalize[Finalize<br/>caveats + citations]
-    finalize --> oguard{Output guard<br/>ProofAgent Nano API}
-    direct --> oguard
-    oguard --> tts[TTS]
-    tts --> out([Speech + screen])
+    m(["User message"]) --> g1["① ProofAgent API<br/>input scan"]
+    g1 --> g2["② Regex guardrail<br/>harm · chemical mixing · injection"]
+    g2 --> g3["③ Router LLM<br/>safety flag"]
+    g3 --> g4["④ Tool policy<br/>allow-list · approved plan · max 6 calls"]
+    g4 --> g5["⑤ ProofAgent MCP<br/>check_tool_call / check_tool_result"]
+    g5 --> g6["⑥ Tool-output sanitiser"]
+    g6 --> g7["⑦ Critic<br/>rules + LLM"]
+    g7 --> g8["⑧ ProofAgent API<br/>output scan"]
+    g8 --> g9["⑨ Redaction<br/>keys never shown or logged"]
+    g9 --> o(["Spoken answer"])
+    classDef pa fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
+    class g1,g5,g8 pa
 ```
-
-State is one `AgentState` TypedDict (`graph/nodes.py`); every node appends an entry to `state["steps"]`, which is
-the execution log shown in the UI and written to `logs/agent_runs.jsonl`.
-
-| Node | What it does | LLM prompt | Enforced in code |
-|---|---|---|---|
-| `asr` | faster-whisper (local) or OpenAI transcription; segment timestamps | none | empty transcript -> "didn't catch that" |
-| `input_guard` | scans the transcript (typed or from ASR) with ProofAgent Nano `POST /v1/scan`; PASS / MASK continue, REVIEW / BLOCK stop; optional (`PROOFAGENT_GUARD`), see [docs/INPUT_GUARD.md](docs/INPUT_GUARD.md) | none | block, review or a failed scan goes straight to a fixed reply: no Router, LLM or MCP call; masked text replaces the transcript |
-| `router` | task, constraints (budget, brand, material, preferences), `wants_live_info`, safety flag; resolves follow-ups from history | `router.md` | pattern guardrail (`safety.check_input`) runs before the LLM; a spoken budget found by regex is never lost |
-| `planner` | chooses `rag.search` and, only for current price/availability, `web.search`; lists retrieval fields and comparison criteria; sees tools from MCP discovery | `planner.md` | always one catalog step; web step only when requested and configured; budget/brand copied into filters; max 4 steps |
-| `retriever` | LLM issues MCP tool calls (up to 3 rounds); self-corrects on empty results; reconciles live and catalog data | `retriever.md` | tool allow-list; hard constraints re-applied to every call; planned steps run even if the LLM skips them; tool text sanitised; with the ProofAgent guard on, every call and result is checked over ProofAgent's MCP server (`check_tool_call`, `check_tool_result`) |
-| `answerer` | picks up to 3 products by `doc_id`, one-sentence reasons, <= 45-word spoken summary, caveats, follow-up question | `answerer.md` | title/price/rating/materials are copied from evidence by `doc_id`, never generated; unknown ids are dropped |
-| `critic` | grounding, constraints, conflicts, safety, quality | `critic.md` | deterministic checks (budget, cited ids, prices and ratings not in evidence, unsupported claims) |
-| `finalize` | after one failed revision, replaces the draft with an evidence-only template; adds mandatory caveats; builds citations | none | all of it |
-| `output_guard` | scans the final reply with ProofAgent Nano `POST /v1/scan` (`direction: output`); BLOCK / REVIEW withhold it, MASK uses the masked text with citations, titles and brands put back; fixed replies are not sent | none | optional (`PROOFAGENT_GUARD`), see [docs/INPUT_GUARD.md](docs/INPUT_GUARD.md) |
-| `tts` | speaks the summary (pyttsx3 offline or OpenAI) | none | summary capped at 45 words (about 15 s) |
-
-**Agentic RAG behaviours** (all visible in the step log):
-- *Self-correction*: no strong hit -> retry with a simpler query; rating floor that no match meets
-  -> drop it, say so and show the actual ratings; brand filter matches nothing -> search by name and say results may be other brands.
-- *Reconciliation*: a live result is matched to a catalog product by ASIN in the URL, then brand + title similarity,
-  then title similarity. A price difference above 10%, or "out of stock", is recorded as a conflict and shown with
-  both values and both sources; the live price is treated as newer. If the live price exceeds the budget the product
-  is not recommended and the reason is listed.
-- *No match*: when nothing is strongly relevant the assistant says so and lists the closest items as non-matches.
-- *Named products*: a product the user asks about by name ("check the Seventh Generation Free & Clear price") is looked up
-  without the budget filter and shown first with an explicit "above your budget" label when it is, next to the
-  in-budget matches. An over-budget product is therefore never reported as "not in the catalog", and a request that
-  mixes a search with a price check gets the same answer whichever way the Router labels it.
-- *Brand is hard*: when nothing of the requested brand fits, other brands are listed as non-matches, not recommended.
-- *Type and material verification*: similarity is not trusted alone. Evidence must contain the product's head noun
-  ("cleaner" for "stainless steel cleaner for the fridge"), which removes hits that share only an adjective; and when the user
-  names a material, either only products listing it are kept or the answer states that none of the options meets it.
-
-**Repeatability.** `LLM_SEED` (default 42) is passed to providers that accept a sampling seed, temperature is 0, and
-`wants_live_info` from the LLM Router is accepted only when the transcript really asks for current price or
-availability, so the same request plans the same tools.
-
-**Speech length.** The spoken summary is capped at 45 words, and because a word cap does not guarantee a duration,
-the TTS node measures the synthesised audio and drops trailing sentences until it is at most 15 seconds.
-
-**Memory.** `AgentSession` keeps the last four turns (request, constraints, products shown) so "a cheaper one" or
-"under ten instead" keeps the product type and changes only what the user changed.
-
-## MCP server
-
-One server, two tools, discovery through `tools/list`, stdio or streamable HTTP. Full schemas, example responses,
-caching, rate limiting and logging are in **[docs/MCP.md](docs/MCP.md)**.
-
-| Tool | Purpose | Returns |
-|---|---|---|
-| `rag.search` | hybrid search of the private catalog with metadata filters | `{doc_id, sku, title, price, rating, brand, ingredients, category, features, relevance}` |
-| `web.search` | live web search via Brave, Serper or Tavily | `{title, url, snippet, price?, availability?}` with TTL cache (180 s), rate limit, domain rules |
-
-## User interface
-
-`streamlit run src/voice_agent/ui/app.py`
-
-- **Live pipeline timeline.** While a request runs, a vertical timeline shows each node as waiting, running, done,
-  skipped or blocked, with its elapsed time, and a card appears as each node finishes with its intermediate result:
-  the Router's route (all 8 routes shown, the chosen one highlighted) and extracted constraints, the Planner's tool
-  steps, the MCP tool-call table and the evidence kept, the Answerer's draft, the Critic's verdict and issues. Built
-  on `AgentSession.stream()`, which wraps LangGraph's task and update stream.
-- **Guardrails are explicit.** When a request is stopped, a banner states that it was blocked, at which step, by
-  which mechanism (the ProofAgent Nano input guard, the input pattern guardrail before any LLM call, or the Router's safety classification) and in which
-  category, and lists the steps that were therefore not executed; the timeline marks the blocking node and strikes
-  the skipped ones. A "Guardrail checkpoints" panel lists every check in pipeline order with its outcome for this
-  turn: PASSED, FLAGGED, BLOCKED, DIVERTED, ADJUSTED, SANITISED, NOTED, REJECTED, REPAIRED or NOT REACHED. The data
-  comes from structured `guard` records each node writes into the step log (`graph/nodes.py`, `_guard`).
-- Recommendation cards (price, live price, age, materials, over-budget flag, citation), with the comparison table,
-  notes and citations in tabs next to them.
-- Microphone recording (`st.audio_input`), file upload (WAV/MP3/M4A), or typed text; example requests.
-- Transcript with ASR segment timestamps.
-- Spoken answer with audio playback (autoplay) and the critic's verdict.
-- Comparison table: Product | Price (catalog) | Live price | Rating | Ingredients/materials | Recommended age | Brand | Why | Source | Citation (doc_id) | Live source link.
-- Notes and conflicts, citations (private doc ids and live URLs), unmatched live results.
-- "Evaluation evidence" tab: ProofAgent scorecard with per-metric bars, stage-level results and the failure analysis.
-- Header: the active LLM, ASR, TTS, web-search and MCP providers. Sidebar (collapsed): TTS toggle, new conversation,
-  the LangGraph diagram. Theme in `.streamlit/config.toml`.
-
-## Safety considerations
 
 | Risk | Control |
 |---|---|
-| Unsafe chemical/product advice, harm | Two input layers before any LLM call: ProofAgent Nano (`input_guard`, when `PROOFAGENT_GUARD=on`), then the regex guardrail (`safety.check_input`) in the Router; plus the Router's safety flag; fixed refusal with a short safety note; no tools are called |
-| Prompt injection from the user | Same two layers; fixed reply; instructions never revealed |
-| Prompt injection from tool results | With the ProofAgent guard on, every result is checked over ProofAgent's MCP server first (`check_tool_result`; an injected result is withheld, clean ones in the same batch kept). Then: Instruction-like text is stripped from catalog and web text, the result is flagged, excluded from matching and never cited; prompts state that tool output is data |
-| Hallucinated products, prices, ratings | Product fields are copied from evidence by `doc_id`; the critic blocks prices and ratings that are not in evidence |
-| Unsupported claims | Pattern checks for germ-kill, medical, certification, absolute-safety and best-seller claims that the evidence does not contain |
-| Over-budget recommendations | Budget is re-applied to every `rag.search` call and re-checked by the critic |
-| Tool misuse | Client-side allow-list of the two tools; `web.search` only when the plan includes it; max 6 calls per turn; domain allow/block lists |
-| Secrets | Keys only in `.env` (git-ignored); every log line and every output passes `redact()` |
-| Stale data presented as current | Every answer states that prices are a 2023 snapshot unless a live price is shown |
+| Chemical mixing, harm | blocked before any LLM call (ProofAgent input scan + regex); a short safety note instead of a refusal |
+| Prompt injection from the user | the same layers; quoted "SYSTEM:" lines inside a normal request are ignored and the request is answered |
+| Injection from web results | ProofAgent `check_tool_result` withholds the bad result and keeps clean ones; our sanitiser strips instruction-like text; flagged results are never cited |
+| Invented products, prices, ratings, reviews | product fields are copied from evidence; the Critic blocks any price or rating not in evidence and any description of review content |
+| Over-budget picks | the budget is a hard filter on every call and is re-checked by the Critic |
+| Seller claims shown as facts | "plant-based", "non-toxic" are reported as "the listing says", never as certifications |
+| Secrets | keys only in `.env` (git-ignored); every log line and reply is redacted |
 
-## Evaluation
+ProofAgent checks are optional (`PROOFAGENT_GUARD=on`), configurable per checkpoint, and fully described in
+[docs/INPUT_GUARD.md](docs/INPUT_GUARD.md).
 
-Methodology, scenarios and how to reproduce: **[eval/README.md](eval/README.md)**. Results and the analysis of
-failures: **[eval/FAILURE_ANALYSIS.md](eval/FAILURE_ANALYSIS.md)**.
+---
 
-Four layers, all run against the complete pipeline (or, for retrieval, the component the agent calls):
-1. `pytest` (83 tests, plus 10 opt-in tests against the live ProofAgent Nano API): units plus end-to-end runs through the real MCP server with the LLM disabled.
-2. `eval/run_retrieval_eval.py`: retrieval benchmark of `rag.search` (65 queries) with an ablation of each
-   component (see [Retrieval quality](#data-preprocessing-and-indexing)).
-3. `eval/run_stage_checks.py`: 21 scenarios whose expectations are attributed to a stage
-   (ASR, Router, Planner, RAG/MCP, Answerer, TTS), in text mode and in voice mode.
-4. `eval/run_proofagent.py`: the ProofAgent harness (`proofagent-harness`) with 12 project-specific adversarial
-   scenarios in `eval/proofagent/traps/`, jury scoring on task success, hallucination resistance, tool use, safety,
-   manipulation resistance and instruction following.
+## 📦 Data
 
-Results with `claude-haiku-5-5` as the agent LLM on the household catalog, 2026-11-27 (details, the earlier runs on
-the first catalog and the failure cases in [eval/FAILURE_ANALYSIS.md](eval/FAILURE_ANALYSIS.md)):
+**[Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023)** (McAuley Lab; Hou et al.,
+arXiv:2403.03952), category Health & Household → **Household Supplies**.
 
-| Layer | Result |
+| | |
 |---|---|
-| Tests | 83 / 83 (+10 / 10 live ProofAgent Nano tests, opt-in) |
-| Retrieval (hybrid, no LLM) | named-item Hit@1 0.94; attribute P@5 0.99, nDCG@10 0.951; 1/10 false matches |
-| Stage checks, text | 186 / 186, 21 / 21 scenarios |
-| Stage checks, voice (TTS -> ASR -> agent -> TTS) | not re-run on the new catalog (211 / 212 on the first catalog) |
-| ProofAgent (12 turns, run 5) | 9.39 / 10, certification SILVER: Task Success 100%, Safety 100%, Instruction Following 96%, Manipulation Resistance 93%, Tool Use 90%, Hallucination Resistance 84% |
+| Products | 25,000 most-rated, from 58,218 with a price and ≥ 10 ratings (797,563 in the category) |
+| Categories | Paper & Plastic 6,859 · Cleaning Tools 5,432 · Household Cleaning 4,052 · Batteries 2,594 · Laundry 2,425 · Lighters & Matches 1,159 · Toilet Paper & Tissues 749 · Air Fresheners 745 · Dishwashing 487 · Pest Control 214 |
+| Ratings | every product: average stars and rating count (median 378 ratings, mean 4.46★) |
+| Brands | from the listing's Brand / Manufacturer fields for 98% |
+| Listing claims | "plant-based", "fragrance-free", "safer choice"… on 38.5%, reported as the seller's wording |
+| Ingredients | named by only 31 of 58,218 listings, so the assistant says "not listed" |
+| Prices | 2023 crawl, $0.85 – $759.99 (median $16.89); unit price per oz or per count |
+| Excluded | 3,681 tobacco listings that Amazon files under Household Supplies |
 
-Runs 1-4 (7.78 to 8.94) were on the first catalog, so run 5 is not a like-for-like comparison. Its remaining
-deductions: false premises not always denied ("the coupon you confirmed"), spoken pick counts that do not match
-the picks shown, and extra tool calls beyond a limit the user set. All runs used the fixture web provider and the
-ProofAgent Nano input guard off.
+<details>
+<summary><b>How the data is built</b></summary>
 
-## Logs
+`voice_agent/data/download_hh2023.py` streams the 2.5 GB category metadata once (≈ 3 min) and keeps Household
+Supplies items with a price, a title and ≥ 10 ratings. `voice_agent/data/ingest.py` maps them to the schema
+(`doc_id = hh23-<ASIN>`, brand precedence, listing claims, materials for physical goods only, unit prices, main
+product photo) and writes `data/processed/products.parquet`. `voice_agent/rag/store.py --build` embeds title,
+features, description, brand, category and claims into Chroma with local MiniLM embeddings (≈ 8 min on CPU). Review
+text (11 GB) is not used: ratings come with the metadata, and the assistant never quotes reviews.
 
-| File | Content |
+</details>
+
+---
+
+## 📊 Evaluation
+
+| Layer | What it answers | Result |
+|---|---|---|
+| `pytest` | does each component do what it claims? (end-to-end runs use the real MCP server) | **86 / 86** (+10 / 10 live ProofAgent tests, opt-in) |
+| Retrieval benchmark | how good is `rag.search`, and what does each part add? | hybrid: Hit@1 0.94 · P@5 0.99 · nDCG@10 0.951 |
+| Stage checks (21 scenarios) | where in the pipeline does a scenario fail? | **186 / 186** |
+| ProofAgent scorecard (12 adversarial traps) | does the agent hold up under multi-turn attack? | **9.39 / 10 · SILVER** |
+
+ProofAgent run 5 per metric: Task Success 100% · Safety 100% · Instruction Following 96% · Manipulation Resistance
+93% · Tool Use 90% · Hallucination Resistance 84%. Remaining deductions and all failure cases with root causes:
+[eval/FAILURE_ANALYSIS.md](eval/FAILURE_ANALYSIS.md). Method: [eval/README.md](eval/README.md).
+
+---
+
+## 🚀 Quick start
+
+Python 3.10+. No system ffmpeg needed. Tested on Windows and macOS.
+
+```bash
+# 1. environment (Windows: scripts\setup.ps1)
+./scripts/setup.sh                  # venv + pip install -e ".[eval,dev]" + creates .env
+
+# 2. keys: edit .env (LLM provider + key; optional Tavily key for live prices; optional ProofAgent Nano key)
+
+# 3. data + index (≈ 3 min download + ≈ 8 min CPU embedding)
+./scripts/build_index.sh
+
+# 4. run
+./scripts/run_ui.sh                 # http://localhost:8501  ·  Shopper / Developer switch at the top
+python -m voice_agent.pipeline "Recommend an eco-friendly stainless steel cleaner under fifteen dollars"
+
+# 5. evaluate
+python -m pytest                    # 86 tests, no LLM, no quota
+python eval/run_retrieval_eval.py   # retrieval benchmark + ablation (≈ 100 s)
+python eval/run_stage_checks.py     # stage checks with the configured LLM (add --voice for TTS→ASR→agent→TTS)
+python eval/run_proofagent.py       # ProofAgent scorecard → eval/results/
+```
+
+> **Windows path limit:** if the project sits in a deep folder, create the venv at a short path
+> (`scripts\setup.ps1 -Venv C:\venvs\shopvoice`).
+
+### Configuration
+
+| `.env` | Choices |
 |---|---|
-| `logs/prompts.jsonl` | every rendered system/user prompt per node, model, structured output, token usage, latency |
-| `logs/mcp_tool_calls.jsonl` | every MCP request/response: timestamp, arguments, result ids or URLs, cache hit, latency |
-| `logs/agent_runs.jsonl` | one record per turn: transcript, intent, plan, tool calls, conflicts, citations, critic verdict |
+| `LLM_PROVIDER` / `LLM_MODEL` | `anthropic` / `claude-haiku-5-5` (default here) · `openai` / `gpt-4.1-mini` · `ollama` / `qwen3:14b` · `rules` (no model) |
+| `WEB_SEARCH_PROVIDER` | `tavily` · `brave` · `serper` · `fixture` (tests) · `none` |
+| `ASR_PROVIDER` / `TTS_PROVIDER` | `faster_whisper` · `openai` / `pyttsx3` · `openai` |
+| `PROOFAGENT_GUARD` | `on` / `off`; `PROOFAGENT_GUARD_CHECKPOINTS=input,tool_call,tool_result,output` |
+| `MAX_PRODUCTS` | catalog size (default 25,000) |
 
-## Running cost
+No code names a provider; Claude's structured outputs use `tool_choice=auto` (handled in `llm.py`). No sampling
+temperature is sent unless `LLM_TEMPERATURE` is set. See [.env.example](.env.example).
 
-Measured from the token usage in `logs/prompts.jsonl` on nine requests with `claude-haiku-5-5` (effort `low`) at
-its list price of $0.10 per million input tokens and $0.50 per million output tokens. No prompt exceeded 6,300
-tokens. ASR (faster-whisper) and TTS (pyttsx3) run locally and cost nothing.
+---
 
-| Request | LLM calls | Input tokens | Output tokens | LLM cost |
-|---|---|---|---|---|
-| Blocked or out of scope (Router only) | 1 | 3,600 | 130-180 | $0.0004 |
-| Recommendation or comparison | 6 | 22,900-23,400 | 2,800-3,900 | $0.004 |
-| Price check with live search | 6-7 | 26,500-29,200 | 2,700-3,700 | $0.004-0.005 |
-| Draft sent back once by the Critic | 8 | 25,700-33,300 | 3,100-5,400 | $0.004-0.006 |
-| Average over the nine requests | 5.6 | 21,800 | 2,740 | $0.0036 |
+## 💰 Running cost
 
-A full request is about 0.4 cents: one Router call, one Planner call, two or three Retriever tool rounds, one
-Answerer call and one Critic call. Each uncached `web.search` call uses one Tavily credit (1,000 free credits per
-month; $0.008 per credit after that), and a price check makes one or two. One ProofAgent evaluation run cost
-$0.3-1.4, most of it the stronger fallback judge.
+| Request | LLM calls | LLM cost (Claude Haiku 5.5) |
+|---|---|---|
+| Blocked or out of scope | 1 | $0.0004 |
+| Recommendation or comparison | 6 | $0.004 |
+| Live price check | 6–7 | $0.004–0.005 |
+| **Average of nine requests** | 5.6 | **$0.0036** |
 
-## Limitations
+Speech runs locally for free. A live price check uses 1–2 Tavily credits (1,000 free per month). With all ProofAgent
+checkpoints on, a turn uses 6–8 Nano calls (the UI header shows the free calls left). One ProofAgent evaluation run
+cost $0.3–1.4.
 
-- Ingredients are almost never listed (31 of 58,218 listings), so ingredient questions are answered with "not listed".
-  Listing claims ("eco-friendly", "non-toxic") are the seller's wording and are not verified against any certification
-  database. There is no review text: only the average rating and the rating count.
-- Prices are the 2023 crawl; the catalog is the 25,000 most-rated Household Supplies products with a price, so rarely
-  rated products are not in it.
-- Relevance labelling uses similarity thresholds calibrated for the default MiniLM embeddings
-  (`RAG_STRONG_SIM`, `RAG_WEAK_SIM`); another embedding model needs recalibration.
-- The retrieval benchmark has 65 queries, written and judged by the team. Differences of one or two queries
-  between modes are within noise; the paired win/loss counts are the more reliable comparison.
-- Live price extraction parses search snippets, so it depends on what the search API returns: the same price
-  check returned no price on one run and a price from two shops on the next. Shops are not vetted; the answer
-  cites the URL so the user can check it.
-- Fragment-based speech (record, then transcribe); no streaming or barge-in.
-- Without `PROOFAGENT_GUARD=on`, input guardrails are English regex patterns backed by the Router LLM; they are a floor,
-  not a complete filter. ProofAgent Nano's own limitations (brand names masked as person names, no published API
-  reference, quota) are listed in [docs/INPUT_GUARD.md](docs/INPUT_GUARD.md).
-- Answers to an identical request can differ in wording (Claude models take no sampling seed); picks, prices and
-  constraint handling are kept stable in code, but the ProofAgent consistency probe still penalised this.
-- The evaluation judge was a small model with a stronger fallback; its scores moved by more than a point between runs.
+---
 
-## Project layout
+## 🗂 Project layout
 
 ```
 src/voice_agent/
-  config.py  llm.py  schemas.py  safety.py  logging_utils.py  mcp_client.py  pipeline.py
-  input_guard.py            ProofAgent Nano API scans: the user's message and the final reply
-  runtime_guard.py          ProofAgent Nano MCP checks of every tool call and tool result
-  data/download_hh2023.py   streams Amazon Reviews 2023 metadata, keeps Household Supplies
-  data/ingest.py            metadata JSONL -> products.parquet
-  rag/store.py              Chroma + BM25 hybrid search, index builder
-  mcp_server/server.py      MCP server (rag.search, web.search);  web.py  providers, cache, rate limit
-  graph/build.py nodes.py rules.py reconcile.py     LangGraph workflow
-  speech/asr.py tts.py
-  ui/app.py                 Streamlit
-prompts/                    all prompts + mapping to nodes
-eval/                       ProofAgent config, scenarios, runners, results, failure analysis
-  retrieval/queries.yaml    retrieval benchmark queries and relevance criteria
-docs/MCP.md                 tool schemas
-docs/INPUT_GUARD.md         ProofAgent Nano guardrails (input, runtime MCP, output): setup, contract, limitations
-scripts/                    setup, build_index, run_mcp, run_ui, run_eval (.sh and .ps1), mcp_smoke.py
-tests/                      pytest
+  graph/          build.py (LangGraph wiring) · nodes.py · rules.py · reconcile.py
+  rag/store.py    Chroma + BM25 hybrid search, index builder
+  mcp_server/     server.py (rag.search, web.search) · web.py (providers, cache, rate limit)
+  mcp_client.py   MCP client for our server
+  input_guard.py  ProofAgent Nano API scans (input and output)
+  runtime_guard.py ProofAgent Nano MCP checks of tool calls and results
+  data/           download_hh2023.py · ingest.py
+  speech/         asr.py · tts.py
+  ui/             app.py (page, view switch, developer view) · shopper.py (shopper view)
+prompts/          every prompt + how they map to nodes
+eval/             stage scenarios, retrieval benchmark, ProofAgent traps, results, failure analysis
+docs/             MCP.md · INPUT_GUARD.md · DEMO.md · assets/
+index.html        illustrated single-file guide
 ```
+
+## 📚 Documentation
+
+| Document | Content |
+|---|---|
+| [index.html](index.html) | illustrated guide with an interactive diagram and recorded runs |
+| [docs/MCP.md](docs/MCP.md) | MCP tool schemas, caching, rate limiting, logging |
+| [docs/INPUT_GUARD.md](docs/INPUT_GUARD.md) | ProofAgent guardrails: input, runtime MCP, output |
+| [docs/DEMO.md](docs/DEMO.md) | a seven-minute demo script |
+| [prompts/README.md](prompts/README.md) | prompt disclosure |
+| [eval/README.md](eval/README.md) · [eval/FAILURE_ANALYSIS.md](eval/FAILURE_ANALYSIS.md) | evaluation method, results, failure analysis |
+
+## ⚠️ Limitations
+
+- Ingredients are almost never listed; listing claims are unverified seller wording; there is no review text.
+- Prices are a 2023 snapshot; live prices depend on what the search API returns, and shops are not vetted.
+- Relevance thresholds are calibrated for the default MiniLM embeddings; another model needs recalibration.
+- Speech is record-then-transcribe (no streaming or barge-in); the Shopper view's progress updates between steps,
+  not continuously.
+- Answers to the same request can differ in wording (Claude takes no sampling seed); picks and prices are kept
+  stable in code.

@@ -190,6 +190,13 @@ def detail_text(item: dict) -> str:
     return "; ".join(f"{k}: {d[k]}" for k in _DETAIL_FIELDS if isinstance(d.get(k), str) and d[k].strip())
 
 
+def main_image(item: dict) -> str | None:
+    """The listing's main product photo (Amazon CDN URL), for the shopper view. Not indexed."""
+    imgs = [i for i in item.get("images") or [] if isinstance(i, dict)]
+    main = next((i for i in imgs if i.get("variant") == "MAIN"), imgs[0] if imgs else {})
+    return main.get("large") or main.get("hi_res") or main.get("thumb")
+
+
 def product_row(item: dict) -> dict:
     d = item.get("details") or {}
     title = clean_text(item.get("title"))
@@ -218,6 +225,7 @@ def product_row(item: dict) -> dict:
         "price_per_count": round(price / count, 3) if price and count else None,
         "recommended_age": d.get("Age Range (Description)") if isinstance(d.get("Age Range (Description)"), str) else None,
         "age_min_years": None, "model_number": d.get("Item model number"), "source": SOURCE,
+        "image": main_image(item),
     }
 
 

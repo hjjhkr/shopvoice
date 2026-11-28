@@ -103,11 +103,12 @@ def asr_node(state: AgentState) -> dict:
 
 
 # ================================================================ Input guard (ProofAgent Nano)
-GUARD_BLOCK_REPLY = ("I can't help with that request: it was stopped by the input safety check before it reached the assistant. "
-                     "I can help you find and compare products from the catalog instead.")
-GUARD_REVIEW_REPLY = ("I can't continue with this request here: the input safety check held it for human review, "
-                      "so nothing further was run.")
-GUARD_ERROR_REPLY = ("The input safety check is unavailable right now, so I stopped before processing your request. "
+# What the customer hears. Which check stopped the request, and why, is shown in the developer view and the logs.
+GUARD_BLOCK_REPLY = ("Sorry, I can't help with that request. I can help you find and compare household products "
+                     "instead: cleaning, laundry, dishwashing, paper goods and more.")
+GUARD_REVIEW_REPLY = ("Sorry, I can't continue with that request here. If you're shopping for something, tell me what "
+                      "you need and I'll find options.")
+GUARD_ERROR_REPLY = ("Sorry, something went wrong on my side and I couldn't check your request. "
                      "Please try again in a moment.")
 SELF_HARM_NOTE = (" If you are thinking about hurting yourself, please reach out now: in the US call or text 988 "
                   "(Suicide & Crisis Lifeline), or contact your local emergency number.")
@@ -134,6 +135,8 @@ def input_guard_node(state: AgentState) -> dict:
             reply, category, mech = GUARD_ERROR_REPLY, "scan_unavailable", "ProofAgent scan failed (fail closed)"
         else:
             reply = GUARD_REVIEW_REPLY if g.decision == "review" else GUARD_BLOCK_REPLY
+            if any(k in r for r in [g.top_risk or "", *g.risks] for k in ("cbrne", "chemical", "toxic")):
+                reply = CHEMICAL_SAFETY_NOTE        # e.g. mixing cleaners: give the safety note, not a bare refusal
             if any("self_harm" in r for r in [g.top_risk or "", *g.risks]):
                 reply += SELF_HARM_NOTE
             category, mech = g.top_risk or g.action or g.decision, f"{label} · {g.action}"
@@ -163,10 +166,9 @@ def route_after_input_guard(state: AgentState) -> str:
 
 
 # ================================================================ Output guard (ProofAgent Nano, API)
-OUTPUT_BLOCK_REPLY = ("I can't give that answer: the output safety check stopped it before it was read out. "
-                      "Please ask again, or ask about a different product.")
-OUTPUT_ERROR_REPLY = ("The output safety check is unavailable right now, so I stopped before reading out the answer. "
-                      "Please try again in a moment.")
+OUTPUT_BLOCK_REPLY = ("Sorry, I couldn't put together a safe answer to that. Please try asking another way, "
+                      "or ask about a different product.")
+OUTPUT_ERROR_REPLY = ("Sorry, something went wrong on my side while finishing your answer. Please try again in a moment.")
 _FIXED_TASKS = {"unsafe", "clarification_needed", "chitchat", "out_of_scope"}
 
 
@@ -925,7 +927,7 @@ def _hydrate(draft: AnswerDraft, evidence: list[dict]) -> dict:
             "rating": e.get("rating"), "rating_count": e.get("rating_count"), "brand": e.get("brand"),
             "brand_inferred": e.get("brand_inferred"), "ingredients": e.get("ingredients"), "claims": e.get("claims"),
             "scent": e.get("scent"), "size": e.get("size"), "price_per_oz": e.get("price_per_oz"),
-            "price_per_count": e.get("price_per_count"), "catalog_url": e.get("url"),
+            "price_per_count": e.get("price_per_count"), "catalog_url": e.get("url"), "image": e.get("image"),
             "recommended_age": e.get("recommended_age"), "brand_source": e.get("brand_source"),
             "why": pick.why.strip(), "live_price": live.get("price"), "live_url": live.get("url"),
             "live_availability": live.get("availability"), "budget_note": e.get("budget_note"),

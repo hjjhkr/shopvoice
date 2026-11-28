@@ -47,7 +47,8 @@ Response:
     "category": "Health & Household > Household Supplies > Laundry > Laundry Detergent > Liquid Detergent",
     "features": "Seventh Generation Laundry Detergent lifts stubborn stains ...",
     "price_per_oz": 0.155, "price_per_count": null,
-    "url": "https://www.amazon.com/dp/B09YX9D7HG", "score": 0.05204, "similarity": 0.7969,
+    "url": "https://www.amazon.com/dp/B09YX9D7HG", "image": "https://m.media-amazon.com/images/I/...jpg",
+    "score": 0.05204, "similarity": 0.7969,
     "relevance": "strong",                 "source": "amazon-reviews-2023/health-and-household"
   }],
   "meta": {"count": 1, "index": "amazon-reviews-2023/health-and-household"}
@@ -131,3 +132,17 @@ allow dots in function names, tools are presented to the model as `rag_search` /
 **Windows note.** With stdio transport the server loads the index and embedding model *before* it starts reading
 stdin. Loading them lazily inside the first tool call can block forever on Windows, because libraries that probe the
 inherited stdin pipe wait on the transport's pending read.
+
+## The second MCP server: ProofAgent Nano (client side)
+
+The agent is also an MCP **client** of ProofAgent Nano's MCP server (`https://nano.proofagent.ai/mcp`, streamable
+HTTP, bearer key from `.env`). `src/voice_agent/runtime_guard.py` keeps one session open and wraps the client above:
+
+| When | ProofAgent MCP tool | Outcome |
+|---|---|---|
+| before every `rag.search` / `web.search` | `check_tool_call {tool, arguments}` | NEEDS_REVIEW / BLOCK: the call is not made |
+| after every call | `check_tool_result {tool, result}` | BLOCK: each result is re-checked on its own and only clean ones are kept; ALLOW_MASKED: masked descriptions are used, with links, ids, titles and brands kept |
+
+Our code makes these calls, not the model, so they cannot be skipped. Results are sent in chunks below 5,000
+characters because Nano reads about 6,000. Every check is logged to `logs/proofagent_guard.jsonl` (verdict and timing,
+never the text). Details and settings: [INPUT_GUARD.md](INPUT_GUARD.md).

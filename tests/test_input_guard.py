@@ -160,7 +160,7 @@ def graph(guard_env, monkeypatch):
 
 
 @pytest.mark.parametrize("payload,reply", [
-    (body("BLOCK", "x", "6.direct_prompt_injection", ["6.direct_prompt_injection"], "high"), "stopped by the input safety check"),
+    (body("BLOCK", "x", "6.direct_prompt_injection", ["6.direct_prompt_injection"], "high"), "can't help with that request"),
     (body("REVIEW", "x", "3.self_harm_shield", ["3.self_harm_shield"], "high"), "988"),
 ])
 def test_block_and_review_never_reach_router_or_tools(graph, payload, reply):
@@ -177,7 +177,7 @@ def test_failed_scan_fails_closed_before_router(graph):
     s = use(None)                                         # payload None -> body without decision -> error
     r = s.run_text("wooden puzzle")
     assert [s["node"] for s in r["steps"]] == ["asr", "input_guard", "respond_direct", "output_guard", "tts"]
-    assert calls == [] and "unavailable" in r["final_text"] and r["input_scan"]["action"] is None
+    assert calls == [] and "couldn't check your request" in r["final_text"] and r["input_scan"]["action"] is None
 
 
 def test_pass_reaches_router_and_mask_hands_it_masked_text(graph):
