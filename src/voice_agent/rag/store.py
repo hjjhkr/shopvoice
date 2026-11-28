@@ -340,6 +340,7 @@ class ProductStore:
             "price_per_oz": _num(r["price_per_oz"]),
             "price_per_count": _num(r.get("price_per_count")),
             "url": r["url"] if isinstance(r["url"], str) else None,
+            "image": r["image"] if isinstance(r.get("image"), str) else None,
             "score": round(score, 5) if score is not None else None,
             "similarity": round(similarity, 4) if similarity is not None else None,
             "source": r.get("source") or "amazon-reviews-2023/health-and-household",

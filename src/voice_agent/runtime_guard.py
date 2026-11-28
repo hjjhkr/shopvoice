@@ -239,6 +239,7 @@ class GuardedToolClient:
                 masked = _apply_mask([results[i] for i in idx], rec.get("use_this"))
                 if masked is None:      # a mask is not a block: keep the result, say the mask could not be applied
                     summary["reasons"].append("masked text could not be mapped back; ShopVoice's own sanitiser applies")
+                    summary["unmapped"] = True
                     masked = [results[i] for i in idx]
                 kept.update(dict(zip(idx, masked)))
             elif rec["action"] == "ERROR" or len(idx) == 1:
@@ -253,11 +254,16 @@ class GuardedToolClient:
                     if one["decision"] == "allow":
                         kept[i] = results[i]
                     elif one["decision"] == "mask":
-                        kept[i] = (_apply_mask([results[i]], one.get("use_this")) or [results[i]])[0]
+                        applied = _apply_mask([results[i]], one.get("use_this"))
+                        summary["unmapped"] = summary.get("unmapped", False) or applied is None
+                        kept[i] = (applied or [results[i]])[0]
                     else:
                         summary.setdefault("withheld", []).append(_label(results[i]))
         out = [kept[i] for i in sorted(kept)]
         summary["results_out"] = len(out)
+        # Results whose text the model reads differs from the original after links, ids, titles and brands were put
+        # back. 0 with a MASK verdict means everything Nano masked was public catalog data: a false positive.
+        summary["changed"] = sum(kept[i] != results[i] for i in kept)
         summary["reason"] = " ".join(summary.pop("reasons"))[:400]
         self.events.append(summary)
         return out
