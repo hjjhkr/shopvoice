@@ -365,6 +365,7 @@ index.html        illustrated single-file guide
 
 | Document | Content |
 |---|---|
+| [CHANGELOG.md](CHANGELOG.md) | what changed, newest first, with upgrade notes |
 | [index.html](index.html) | illustrated guide with an interactive diagram and recorded runs |
 | [docs/MCP.md](docs/MCP.md) | MCP tool schemas, caching, rate limiting, logging |
 | [docs/INPUT_GUARD.md](docs/INPUT_GUARD.md) | ProofAgent guardrails: input, runtime MCP, output |
