@@ -83,6 +83,49 @@ def is_target_surface(material: str, text: str) -> bool:
             or re.search(rf"\b(?:for|on)\s+(?:\w+\s+){{0,2}}{m}\b", low) is not None)      # "a cloth for stainless steel"
 
 
+# --- product lines: "Swiffer WetJet starter kit" asks for the WetJet line, so a Swiffer Duster kit is not a match.
+_CAMEL = re.compile(r"[A-Za-z]*[a-z][A-Z][A-Za-z]*")
+
+
+def line_terms(product: str, brand: str | None = None) -> list[str]:
+    """Product-line names in a requested product: words written in CamelCase (WetJet, PowerPlus), minus the brand."""
+    skip = {w.lower() for w in re.findall(r"[A-Za-z]+", brand or "")}
+    return [w for w in _CAMEL.findall(product or "") if w.lower() not in skip][:2]
+
+
+def has_line(product: dict, terms: list[str]) -> bool:
+    """True when every line name appears in the product's title or features ("WetJet" also matches "Wet Jet")."""
+    text = f"{product.get('title') or ''} {product.get('features') or ''}"
+    for term in terms:
+        parts = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", term)
+        if not re.search(r"\b" + r"[\s-]?".join(map(re.escape, parts)) + r"\b", text, re.I):
+            return False
+    return True
+
+
+# --- fragrance-free requests: a scented product is not a match, whatever its similarity score.
+_NO_SCENT = re.compile(r"\b(?:fragrance|scent|perfume|odou?r)[- ]?free\b|\b(?:unscented|odou?rless)\b|"
+                       r"\bfree\s*(?:&|and|\+)?\s*(?:clear|gentle|sensitive|pure)\b|"
+                       r"\b(?:no|without)\s+(?:added\s+)?(?:fragrances?|scents?|perfumes?)\b", re.I)
+_SCENT_NAMES = re.compile(r"\b(?:scents?|scented|citrus|lemon|lime|lavender|vanilla|coconut|mint|peppermint|eucalyptus|pine|rose|"
+                          r"floral|ocean|breeze|mountain spring|linen|meadow|berry|orange|grapefruit|cucumber|"
+                          r"fresh|original scent|clean scent|spring|sandalwood|cinnamon|apple)\b", re.I)
+
+
+def wants_no_scent(constraints: dict, transcript: str = "") -> bool:
+    text = " ".join([*(constraints.get("preferences") or []), constraints.get("product_type") or "", transcript])
+    return bool(_NO_SCENT.search(text))
+
+
+def is_scented(product: dict) -> bool:
+    """A product whose title or scent field names a scent, unless it is also labelled fragrance-free."""
+    scent = str(product.get("scent") or "")
+    text = f"{product.get('title') or ''} {scent}"
+    if _NO_SCENT.search(text) or scent.strip().lower() == "free":
+        return False
+    return bool(_SCENT_NAMES.search(text))
+
+
 _AGE = re.compile(r"\b(?:for (?:an? |my )?)?(\d{1,2})[- ]?(?:year|yr)s?[- ]?olds?\b", re.I)
 _BRAND = re.compile(r"\b(?:by|from|made by|brand)\s+([A-Z][\w&'\-]+(?:\s+[A-Z][\w&'\-]+)?)")
 _FILLER = re.compile(

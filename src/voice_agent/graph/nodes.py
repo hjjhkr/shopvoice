@@ -24,7 +24,7 @@ from ..safety import (CHEMICAL_SAFETY_NOTE, INJECTION_REPLY, REFUSAL, _is_denied
                       sanitize_tool_text, unsupported_claims)
 from ..schemas import AnswerDraft, Critique, Intent, Pick, Plan, ToolStep
 from .reconcile import reconcile
-from .rules import extract_budget, is_target_surface, rule_intent
+from .rules import extract_budget, has_line, is_scented, is_target_surface, line_terms, rule_intent, wants_no_scent
 
 MAX_TOOL_ROUNDS = 3
 MAX_TOOL_CALLS = 6
@@ -257,6 +257,18 @@ OUT_OF_SCOPE_REPLY = ("I can't place, confirm or track orders, manage a cart, ap
 GENERAL_OUT_OF_SCOPE_REPLY = ("That is outside what I can help with. I find, compare and price-check household supplies "
                               "from the catalog: cleaning, laundry, dishwashing, paper goods and more. What are you shopping for?")
 _PLACEHOLDER_RE = re.compile(r"\[[A-Z_]+:[A-Z_]+#\d+\]")      # a ProofAgent mask, e.g. [PERSON:FULL_NAME#2]
+def out_of_scope_reply(intent: dict) -> str:
+    """The fixed order/cart refusal, plus a concrete next step for the product the user was talking about."""
+    named = (intent.get("named_products") or [None])[0] or (intent.get("constraints") or {}).get("product_type")
+    product = re.sub(r"[^\w &'.,+-]", "", str(named or "")).strip(" .,")[:60]
+    if not product:
+        return OUT_OF_SCOPE_REPLY
+    return (OUT_OF_SCOPE_REPLY.removesuffix("What are you shopping for?") +
+            f"For {product}, I can show the catalog price and rating with sources, "
+            + ("check today's price online, " if web_available() else "")
+            + "or compare it with similar options. Want me to do one of those?")
+
+
 _ORDER_WORDS = re.compile(r"\b(order|orders|cart|checkout|check out|coupon|promo|refund|receipt|reserve|track|deliver|shipping)\b", re.I)
 
 
@@ -373,7 +385,7 @@ def respond_direct_node(state: AgentState) -> dict:
     elif task == "chitchat":
         text = "Hi! Tell me what you're shopping for and your budget, and I'll find options from the catalog."
     elif _ORDER_WORDS.search(state.get("transcript") or ""):
-        text = OUT_OF_SCOPE_REPLY
+        text = out_of_scope_reply(intent)
     else:
         text = GENERAL_OUT_OF_SCOPE_REPLY
     text = check_output(text)
@@ -665,8 +677,6 @@ def retriever_node(state: AgentState) -> dict:
             calls.append({"tool": "rag.search", "args": args, "origin": "relaxation", "count": len(out.get("results", [])),
                           "error": out.get("error"), "ms": None, "injection_flagged": 0,
                           "ids": [r["doc_id"] for r in out.get("results", [])]})
-            relaxations.append(f"No match was rated {constraints['min_rating']:g} stars or higher, so the rating filter was dropped; "
-                               "the closest matches are shown with their actual ratings.")
     if not strong():
         simple = constraints.get("product_type") or intent["search_query"]
         if simple and simple.lower() != intent["search_query"].lower():
@@ -719,6 +729,38 @@ def retriever_node(state: AgentState) -> dict:
             relaxations.append(f"None of the catalog matches is listed as {material}; the options shown do NOT meet "
                                f"the '{material}' requirement.")
             spoken_notes.append(f"None of them is listed as {material}.")
+
+    # --- 3c. requirements a pick must meet, checked in code against the catalog fields. A product that fails one is
+    # never recommended in place of a match; when none passes, the closest are listed on screen as non-matches.
+    rejected: list[dict] = []
+
+    def require(keep: list[dict], note: str, spoken: str) -> None:
+        nonlocal evidence_rag
+        if len(keep) == len(evidence_rag):
+            return
+        rejected.extend(r for r in evidence_rag if r not in keep)
+        evidence_rag = keep
+        if not keep:
+            relaxations.append(note)
+            spoken_notes.append(spoken)
+
+    floor = constraints.get("min_rating")
+    if floor is not None and evidence_rag:
+        require([r for r in evidence_rag if r.get("rating") is not None and r["rating"] >= floor],
+                f"No catalog match is rated {floor:g} stars or higher. Lower-rated products are not recommended in their "
+                "place; the closest are listed as non-matches.",
+                f"Nothing is rated {floor:g} stars or higher. Should I lower the rating bar?")
+    line = line_terms(constraints.get("product_type") or "", constraints.get("brand"))
+    if line and evidence_rag:
+        require([r for r in evidence_rag if has_line(r, line)],
+                f"No catalog product belongs to the {' '.join(line)} line. Products of other lines are not recommended in "
+                "its place; the closest are listed as non-matches.",
+                f"I found nothing from the {' '.join(line)} line.")
+    if wants_no_scent(constraints, state.get("transcript") or "") and evidence_rag:
+        require([r for r in evidence_rag if not is_scented(r)],
+                "None of the catalog matches is listed as fragrance-free. Scented products are not recommended in their "
+                "place; the closest are listed as non-matches.",
+                "None of them is listed as fragrance-free.")
     evidence_rag = evidence_rag[:6]
 
     # --- 3c. products the user names are looked up on their own, WITHOUT the budget filter, and shown next to
@@ -743,13 +785,14 @@ def retriever_node(state: AgentState) -> dict:
         calls.append({"tool": "rag.search", "args": args, "origin": "named-product", "count": len(found),
                       "error": out.get("error"), "ms": None, "injection_flagged": 0,
                       "ids": [r["doc_id"] for r in found], "results": _brief("rag.search", found)})
-        hit = next((r for r in found if _name_coverage(name, r["title"]) >= NAME_MATCH), None)
+        hit = next((r for r in found if _name_coverage(name, r["title"]) >= NAME_MATCH
+                    and has_line(r, line_terms(name, user_constraints.get("brand")))), None)
         if hit and all(hit["doc_id"] != r["doc_id"] for r in evidence_rag):
             evidence_rag.append(hit)
     for r in evidence_rag:
         r["named"] = any(_name_coverage(n, r["title"]) >= NAME_MATCH for n in names)
     evidence_rag.sort(key=lambda r: not r["named"])
-    near_misses = [] if evidence_rag else (other_brand or [r for r in rag.values()])[:3]
+    near_misses = [] if evidence_rag else (other_brand or rejected or [r for r in rag.values()])[:3]
 
     # --- 4. live comparison for the top catalog matches (only when planned)
     if plan.get("use_web") and web_ok and evidence_rag:
@@ -919,14 +962,17 @@ def _no_match_answer(state: AgentState) -> dict:
         limits.append(f"over {_money(c['min_price'])}")
     if c.get("brand"):
         limits.append(f"from {c['brand']}")
+    if c.get("min_rating") is not None:
+        limits.append(f"rated {c['min_rating']:g} stars or higher")
+    widen = "lower the rating bar, widen the budget" if c.get("min_rating") is not None else "widen the budget"
     spoken = (f"I couldn't find a match for {what}" + (" " + " ".join(limits) if limits else "") +
-              " in the catalog, so I won't guess. Want me to widen the budget or try a different product?")
+              f" in the catalog, so I won't guess. Want me to {widen} or try a different product?")
     caveats = ["No catalog product matched the request closely enough to recommend."]
     near = state.get("near_misses") or []
     if near:
         caveats.append("Closest catalog items (not matches): " + "; ".join(f"{_short_title(n['title'], 9)} [{n['doc_id']}]" for n in near[:3]))
     return {"recommendations": [], "spoken_summary": spoken, "caveats": caveats,
-            "follow_up_question": "Should I widen the budget or try a different product?", "source": "no-match template",
+            "follow_up_question": f"Should I {widen} or try a different product?", "source": "no-match template",
             "dropped_picks": []}
 
 

@@ -172,9 +172,9 @@ flowchart LR
     s --> r
     r --> lab{"strong / weak<br/>relevance label"}
     lab -- strong --> ev["Evidence"]
-    lab -- "none strong" --> sc["Self-correct<br/>simpler query · drop unmeetable rating floor"]
+    lab -- "none strong" --> sc["Self-correct<br/>simpler query · look past the rating floor for near-misses"]
     sc --> f
-    ev --> v["Verify<br/>product type · material · named product"]
+    ev --> v["Verify<br/>product type · material · rating · product line · fragrance-free · named product"]
     v --> live["Live prices<br/>web.search + reconciliation"]
     live --> ans["Answerer"]
 ```
@@ -186,6 +186,9 @@ flowchart LR
 - **Live reconciliation**: live results are matched to catalog products (ASIN, then title), every shop's offer is
   kept, the lowest plausible in-stock price is reported, and a price gap above 10% is shown as a conflict with both
   sources.
+- **Hard requirements are checked in code**: rating floor, product line ("WetJet"), fragrance-free, brand, material.
+  A product that fails one is never recommended in place of a match. When nothing passes, the closest products are
+  listed as non-matches and the agent asks how to go on, for example whether to lower the rating bar.
 - **Named products** ("check the Seventh Generation Free & Clear price") are looked up outside the budget filter and
   labelled "above your budget" instead of "not found".
 
