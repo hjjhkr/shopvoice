@@ -457,3 +457,23 @@ def test_mic_recording_is_decoded_with_the_right_file_type():
     assert ios.suffix == ".m4a"
     for bad in (None, "", "hello", "data:audio/webm;base64,", "data:audio/webm;base64,***"):
         assert parse_data_url(bad) is None
+
+
+def test_browser_shim_is_injected_once_before_streamlits_scripts(tmp_path):
+    import importlib.util
+
+    from voice_agent.config import ROOT
+
+    spec = importlib.util.spec_from_file_location("inject", ROOT / "deploy" / "inject_browser_shim.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    index = tmp_path / "index.html"
+    index.write_text('<html><head>\n<meta charset="UTF-8" />\n<script type="module" src="./static/js/index.js"></script>'
+                     '</head><body></body></html>')
+    assert mod.inject(index, "window.v1 = 1;") and mod.inject(index, "window.v2 = 2;")      # run twice: replaced
+    html = index.read_text()
+    assert html.count(mod.START) == 1 and "window.v2" in html and "window.v1" not in html
+    assert html.index("<meta charset") < html.index("window.v2") < html.index('type="module"')   # after charset, before Streamlit
+    assert mod.inject(index, "window.t = '中文';") and "\\u4e2d\\u6587" in index.read_text()          # ASCII-safe
+    shim = (ROOT / "deploy" / "browser-shim.js").read_text()
+    assert "</script>" not in shim and "Promise" in shim

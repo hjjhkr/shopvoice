@@ -6,6 +6,32 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · Older browsers: no more blank page
+
+Pull request [#16](https://github.com/hjjhkr/shopvoice/pull/16).
+
+### Fixed
+
+- **Safari 16 showed a blank page.**
+  - Safari 16.6 downloaded the page but Streamlit's frontend stopped before it connected to the server.
+  - A small script now runs before Streamlit, in every browser (`deploy/browser-shim.js`). It adds the newer
+    JavaScript functions older browsers lack.
+  - If the page is still empty after 15 seconds, the visitor sees a message in English and Chinese: update the
+    browser (Safari 17 or newer) or use Chrome. Before, the page just stayed blank.
+
+### Added
+
+- **Browser start-up errors reach the server.** An error, a failed script or a blank page is reported as
+  `/_diag/browser` in the access log, with the browser it came from.
+- The service puts the script into Streamlit's page at every start (`deploy/inject_browser_shim.py`).
+
+### Tests
+
+95 pass (+10 opt-in live ProofAgent tests). New: the script is injected once, after the charset and before
+Streamlit's code.
+
+---
+
 ## 2026-11-30 · The mic says when iOS blocks the browser
 
 Pull request [#15](https://github.com/hjjhkr/shopvoice/pull/15).

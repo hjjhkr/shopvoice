@@ -35,6 +35,12 @@ Every minute the server runs this (the script lives on the server, not in this r
 6. **Any failure** in 3 to 5: reset to the previous commit, restart it, alert the owner, skip this commit.
 7. **Success**, but a file listed in `deploy/protected-paths` changed: deployed, and the owner is alerted to watch it.
 
+At every start the service also injects `deploy/browser-shim.js` into Streamlit's `index.html`
+(`deploy/inject_browser_shim.py`). The shim adds polyfills for older browsers, reports start-up errors as
+`GET /_diag/browser?k=…&m=…` (visible in the server's access log), and replaces a blank page with a hint after 15 s.
+It runs before Streamlit's own code in every browser, so keep it plain ES2017, never let it throw, and never put
+`</script>` in it.
+
 Run the same precheck yourself before you merge:
 
 ```bash
