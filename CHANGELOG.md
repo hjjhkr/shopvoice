@@ -6,6 +6,43 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · Voice first, spoken replies that play, several users at once
+
+Pull request [#10](https://github.com/hjjhkr/shopvoice/pull/10).
+
+### Changed
+
+- **Voice is the default input.** ShopVoice is voice to voice, but the page treated speech as the alternative.
+  - **Shopper view:** the recorder is the main input, pinned to the bottom of the page and highlighted. Typing is
+    one click away in **⌨️ Type instead**. Before, the text box was pinned there and voice sat in a "🎙 Speak instead"
+    popover.
+  - **Developer view:** the speak column comes first and is wider; typing is labelled "or type instead".
+  - **A fresh recorder after every request**, in both views, so the next question starts from an empty mic.
+  - **The speech model loads when the service starts**, so the first person who speaks does not wait for it.
+
+### Fixed
+
+- **Spoken replies were silent on macOS.**
+  - Every answer's audio was a silent file of about 0.01 s.
+  - The macOS default system voice can be a Siri voice, which speaks aloud but saves silence to a file.
+  - With `TTS_VOICE` unset, pyttsx3 now uses Samantha, then Alex, then Daniel on macOS (the system default last).
+  - A voice that still saves silence is reported as a TTS error instead of a mute reply.
+- **Several users at once queued behind each other.**
+  - Each browser session already had its own conversation and background run; the shared parts were the bottleneck.
+  - `rag.search` ran on the one shared MCP server's event loop, so every user's catalog search, and any live
+    `web.search` in flight, waited in line. It now runs on a worker thread, and the store is built once.
+  - The shared Whisper model transcribed one clip at a time, and two first requests could load it twice. It now loads
+    once, with `ASR_NUM_WORKERS` (default 4) transcriptions in parallel.
+
+### Tests
+
+93 pass (+10 opt-in live ProofAgent tests). New: the voice fallback, a fresh recorder per request, async `rag.search`.
+
+Load test: 10 users asking by voice at the same moment all got a spoken answer, in 19 to 33 s each and 32.5 s in
+total. Served one after another, that would take about 4 minutes.
+
+---
+
 ## 2026-11-29 · Live prices no longer attach to bundles
 
 Pull request [#9](https://github.com/hjjhkr/shopvoice/pull/9).

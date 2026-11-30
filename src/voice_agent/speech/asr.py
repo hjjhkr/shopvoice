@@ -6,18 +6,28 @@ ASR_PROVIDER=openai         (OpenAI transcription API; ASR_MODEL e.g. whisper-1)
 from __future__ import annotations
 
 import os
+import threading
 import time
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from ..config import get_settings
 
+_models: dict[tuple[str, str, str], Any] = {}
+_models_lock = threading.Lock()
 
-@lru_cache(maxsize=2)
+
 def _local_model(name: str, device: str, compute_type: str):
-    from faster_whisper import WhisperModel
-    return WhisperModel(name, device=device, compute_type=compute_type)
+    """One shared model for every user. Loaded once under a lock: two users speaking at the same moment must not
+    both load it. ``num_workers`` lets that many transcriptions run in parallel (CTranslate2 releases the GIL);
+    with the library default of 1, users who speak at the same time are transcribed one after another."""
+    key = (name, device, compute_type)
+    with _models_lock:
+        if key not in _models:
+            from faster_whisper import WhisperModel
+            workers = max(1, int(os.environ.get("ASR_NUM_WORKERS", "4")))
+            _models[key] = WhisperModel(name, device=device, compute_type=compute_type, num_workers=workers)
+        return _models[key]
 
 
 def load_audio(path: Path, sample_rate: int = 16000):
@@ -43,10 +53,25 @@ def load_audio(path: Path, sample_rate: int = 16000):
     return np.concatenate(chunks).astype(np.float32) / 32768.0
 
 
-def _transcribe_local(path: Path, model_name: str) -> dict[str, Any]:
+def _device_and_compute() -> tuple[str, str]:
     device = os.environ.get("ASR_DEVICE", "cpu")
-    compute = os.environ.get("ASR_COMPUTE_TYPE", "int8" if device == "cpu" else "float16")
-    model = _local_model(model_name, device, compute)
+    return device, os.environ.get("ASR_COMPUTE_TYPE", "int8" if device == "cpu" else "float16")
+
+
+def warm_up() -> None:
+    """Load the local model ahead of the first request (the UI calls this once at startup). Never raises: a model
+    that cannot load is reported by the first transcription instead."""
+    settings = get_settings()
+    if settings.asr_provider == "openai":
+        return
+    try:
+        _local_model(settings.asr_model or "base.en", *_device_and_compute())
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _transcribe_local(path: Path, model_name: str) -> dict[str, Any]:
+    model = _local_model(model_name, *_device_and_compute())
     # vad_filter trims silence; beam search + temperature fallback help with accents and noise
     segments, info = model.transcribe(load_audio(path), beam_size=5, vad_filter=True)
     segs = [{"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()} for s in segments]

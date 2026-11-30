@@ -80,6 +80,9 @@ CSS = """
 .sh-card .tags span.warn{background:#fdf1e7;color:#a3501a}
 .sh-card a{font-size:.83rem;text-decoration:none;color:#2a78d6;font-weight:600;margin-top:auto}
 .sh-lab{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:#8a93a2;font-weight:600;margin:.7rem 0 .3rem}
+.sh-mic-lab{text-align:center;font-weight:600;color:#2a78d6;font-size:.95rem;margin:.1rem 0 .35rem}
+[data-testid="stBottom"] [data-testid="stAudioInput"]{border:2px solid #2a78d6;border-radius:16px;
+  box-shadow:0 4px 18px rgba(42,120,214,.18);background:#fff}
 </style>
 """
 
@@ -272,6 +275,38 @@ def render_turn(turn: dict, idx: int, latest: bool, autoplay: bool, busy: bool =
 
 
 # ------------------------------------------------------------------ page
+def save_clip(clip: Any, settings: Any) -> str:
+    """Write a recorded clip to the audio folder; every clip gets its own file, so users never share one."""
+    settings.audio_dir.mkdir(parents=True, exist_ok=True)
+    suffix = Path(getattr(clip, "name", "") or "rec.wav").suffix or ".wav"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix, dir=settings.audio_dir) as f:
+        f.write(clip.getvalue())
+        return f.name
+
+
+def composer(settings: Any, busy: bool) -> tuple[str | None, str | None]:
+    """Voice first: the recorder is the main input, pinned to the bottom of the page. Typing is the alternative,
+    one click away. Returns (typed text, saved audio path); at most one is set."""
+    ss = st.session_state
+    typed = audio = None
+    with st.bottom:
+        st.markdown('<div class="sh-mic-lab">' + ("One moment, I'm still answering your last question…" if busy else
+                    "🎙 Tap the mic, ask your question, tap again to send") + "</div>", unsafe_allow_html=True)
+        col_mic, col_type = st.columns([5, 1.4], vertical_alignment="center")
+        with col_mic:
+            clip = st.audio_input("Tap the mic and ask your question", key=live.mic_key(ss, "shop"), disabled=busy,
+                                  label_visibility="collapsed")
+        with col_type:
+            with st.popover("⌨️ Type instead", width="stretch", disabled=busy):
+                with st.form("shop_type", clear_on_submit=True, border=False):
+                    text = st.text_input("Type your question", placeholder="Ask about a product, a price, or a comparison…")
+                    if st.form_submit_button("Send", type="primary", width="stretch") and text.strip():
+                        typed = text.strip()
+    if clip is not None and not busy and typed is None:
+        audio = save_clip(clip, settings)
+    return typed, audio
+
+
 def render(settings: Any) -> None:
     st.markdown(CSS, unsafe_allow_html=True)
     ss = st.session_state
@@ -279,21 +314,10 @@ def render(settings: Any) -> None:
     busy = live.busy(ss)
     autoplay_turn = ss.get("autoplay_turn")
     ss.autoplay_turn = None
-    typed = st.chat_input("One moment, I'm still working on your last question…" if busy else
-                          "Ask about a product, a price, or a comparison…", disabled=busy)   # pinned to the bottom
+    typed, request_audio = composer(settings, busy)
     request_text = typed or ss.pop("pending_request", None)
-    # voice input: drawn first, at a fixed place, so it is not duplicated while a request runs
-    request_audio = None
-    with st.popover("🎙 Speak instead", width="content", disabled=busy):
-        clip = st.audio_input("Tap to record, tap again to stop", key="shop_mic", disabled=busy)
-        if clip is not None:
-            clip_id = f"shop-{clip.size}"
-            if clip_id != ss.get("shop_last_audio"):
-                ss.shop_last_audio = clip_id
-                settings.audio_dir.mkdir(parents=True, exist_ok=True)
-                with tempfile.NamedTemporaryFile(delete=False, suffix=".wav", dir=settings.audio_dir) as f:
-                    f.write(clip.getvalue())
-                    request_audio = f.name
+    if request_text:
+        request_audio = None
     if (request_text or request_audio) and not busy:
         live.start(ss, request_text, request_audio)
         st.rerun()                  # redraw at once with the inputs locked and the progress bubble showing
@@ -301,12 +325,12 @@ def render(settings: Any) -> None:
     if not turns and not busy:
         # One block, so that when a question is sent the progress bubble takes its place without leftovers.
         with st.container():
-            st.markdown('<div class="sh-hero"><div class="logo">🛍</div><h1>Hi, I\'m ShopVoice</h1>'
-                        '<p>Ask me about household supplies, out loud or by typing. I compare 25,000 products by price and '
-                        'rating, and can check live prices.</p>'
+            st.markdown('<div class="sh-hero"><div class="logo">🎙</div><h1>Hi, I\'m ShopVoice</h1>'
+                        '<p>Just ask out loud: tap the mic below and tell me what you need. I answer out loud too. '
+                        'I compare 25,000 household products by price and rating, and can check live prices.</p>'
                         f'<div class="sh-cats">{"".join(f"<span>{c}</span>" for c in CATEGORIES)}</div></div>',
                         unsafe_allow_html=True)
-            st.markdown('<div class="sh-lab" style="text-align:center">Try asking</div>', unsafe_allow_html=True)
+            st.markdown('<div class="sh-lab" style="text-align:center">Or tap an example</div>', unsafe_allow_html=True)
             cols = st.columns(2)
             for i, ex in enumerate(WELCOME):
                 if cols[i % 2].button(ex, key=f"w{i}", width="stretch"):
