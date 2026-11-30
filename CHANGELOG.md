@@ -6,6 +6,22 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · The mic says when iOS blocks the browser
+
+Pull request [#15](https://github.com/hjjhkr/shopvoice/pull/15).
+
+### Changed
+
+- **The button says when iOS blocks the microphone for the browser itself.**
+  - On an iPhone, Chrome, Firefox and Edge can use the mic only if iOS allows that app to. When iOS does not, no
+    web page can show a prompt: the request is refused at once.
+  - Diagnostics from an iPhone showed exactly that, and it was confirmed on the phone.
+  - The message now names the browser and the setting to change (Settings → Apps → Chrome → Microphone), and
+    suggests Safari.
+- **The diagnostics log the time a refused request took.** Well under a second means no prompt was shown.
+
+---
+
 ## 2026-11-30 · iPhones show the microphone prompt
 
 Pull request [#14](https://github.com/hjjhkr/shopvoice/pull/14).
