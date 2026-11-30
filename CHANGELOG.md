@@ -6,6 +6,23 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · Safari 16 opens the page
+
+Pull request [#17](https://github.com/hjjhkr/shopvoice/pull/17).
+
+### Fixed
+
+- **The cause of Safari 16's blank page.**
+  - The error report added in #16 gave the exact error: `Invalid flags supplied to RegExp constructor`.
+  - Streamlit's own code builds regular expressions with the `v` flag, which only Safari 17 and newer understand. It
+    does so as the page loads, so Safari 16 stopped before showing anything.
+  - Where `v` is not supported, the browser script now retries such a pattern with the `u` flag, which means the
+    same for all 14 of Streamlit's patterns. Newer browsers are not affected.
+  - Checked with Safari 16's limits simulated: without the fix the page is blank with the same error; with it,
+    Streamlit starts without errors.
+
+---
+
 ## 2026-11-30 · Older browsers: no more blank page
 
 Pull request [#16](https://github.com/hjjhkr/shopvoice/pull/16).
