@@ -6,6 +6,20 @@ ShopVoice 的改动记录，最新的在最前面。每条都附有对应的 Pul
 
 ---
 
+## 2026-11-30 · Safari 16 能打开页面了
+
+Pull Request [#17](https://github.com/hjjhkr/shopvoice/pull/17)。
+
+### 修复
+
+- **找到并修好了 Safari 16 白屏的原因。**
+  - #16 加的报错上报给出了确切错误：`Invalid flags supplied to RegExp constructor`。
+  - Streamlit 自己的代码在页面加载时，就会用正则表达式的 `v` 标志，而 `v` 标志要 Safari 17 及以上才支持，所以 Safari 16 什么都还没显示就停住了。
+  - 现在，在不支持 `v` 的浏览器上，兼容脚本会改用 `u` 标志重试。对 Streamlit 的全部 14 处正则来说，两者含义相同。新版浏览器不受影响。
+  - 在模拟的 Safari 16 环境中验证过：不修复时页面白屏，报同样的错误；修复后 Streamlit 正常启动，没有报错。
+
+---
+
 ## 2026-11-30 · 旧版浏览器不再白屏
 
 Pull Request [#16](https://github.com/hjjhkr/shopvoice/pull/16)。
