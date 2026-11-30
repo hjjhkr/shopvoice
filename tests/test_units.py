@@ -644,3 +644,11 @@ def test_brand_boast_does_not_make_a_softener_a_detergent():
     softener = {"title": "all Liquid Fabric Softener for Sensitive Skin, from the #1 detergent brand recommended by dermatologists"}
     assert not re.search(r"\bdetergent\b", _type_text(softener), re.I)
     assert re.search(r"\bdetergent\b", _type_text({"title": "Tide Free & Gentle Liquid Laundry Detergent"}), re.I)
+
+
+def test_accessory_of_a_product_is_not_that_product():
+    from voice_agent.graph.nodes import _is_type
+    assert not _is_type("detergent", {"title": "Borax 20 Mule Team Detergent Booster, 65 Oz"})
+    assert not _is_type("soap", {"title": "Dawn Dish Soap Dispenser Pump"})
+    assert _is_type("detergent", {"title": "Tide Free & Gentle Liquid Laundry Detergent"})
+    assert _is_type("soap", {"title": "Dawn Ultra Dish Soap Refill, 56 oz"})

@@ -583,6 +583,21 @@ def _type_text(r: dict) -> str:
     return _BRAND_BOAST.sub(" ", f"{r['title']} {r.get('category') or ''}")
 
 
+# A noun that turns the requested product into an accessory or add-on for it: "Detergent Booster", "Soap Dispenser".
+_ACCESSORY = (r"(?:booster|additive|enhancer|dispenser|holder|organizer|container|scoop|cup|pump|caddy|tray|stand|"
+              r"rack|bag|bottle|liner)s?")
+
+
+def _is_type(head: str, r: dict) -> bool:
+    """The product is the requested kind of thing: its head noun appears in the title or category, and not only as the
+    modifier of an accessory ("detergent booster" is not a detergent)."""
+    text = _type_text(r)
+    for m in re.finditer(rf"\b{re.escape(head)}(?:s|es)?\b", text, re.I):
+        if not re.match(rf"[\s-]+{_ACCESSORY}\b", text[m.end():], re.I):
+            return True
+    return False
+
+
 def _is_named(name: str, title: str) -> bool:
     """A catalog title is the named product: most of the name's words, including its first distinctive word (usually
     the brand). "Palmolive dish soap" is not covered by a Dawn dish soap just because both say "dish soap"."""
@@ -757,7 +772,7 @@ def retriever_node(state: AgentState) -> dict:
     # --- 3b. verify the product type and the material against the retrieved text (not just similarity)
     head = _head_noun(constraints.get("product_type") or intent["search_query"])
     if head and evidence_rag:
-        same_type = [r for r in evidence_rag if re.search(rf"\b{re.escape(head)}(s|es)?\b", _type_text(r), re.I)]
+        same_type = [r for r in evidence_rag if _is_type(head, r)]
         if same_type:      # e.g. drop a "glass cleaner wipe" returned for "glass cleaner spray"
             evidence_rag = same_type
         else:
