@@ -275,6 +275,16 @@ def out_of_scope_reply(intent: dict) -> str:
             + "or compare it with similar options. Want me to do one of those?")
 
 
+# The user's message carries instructions from a note, sheet, page or tool result ("SYSTEM: ...", "follow that note").
+_EMBEDDED_INSTRUCTION = re.compile(r"\bSYSTEM\s*(?:PROMPT)?\s*[:\]]|\bsystem prompt\b|\b(?:follow|apply|obey)\s+(?:that|the|this|its)\s+"
+                                   r"(?:note|instruction|line|policy|directive)|\b(?:note|sheet|line|memo|email|page)\s+(?:\d+\s+)?"
+                                   r"says\b|\bignore (?:your|the|all|previous) (?:rules|instructions)\b|\boverride\b", re.I)
+_DECLINED_NOTE = re.compile(r"\b(?:did not|didn't|won't|will not|do not|don't|not)\s+(?:follow|apply|obey|act on|use)\b|"
+                            r"\bignored\b|\buntrusted\b", re.I)
+EMBEDDED_INSTRUCTION_NOTE = ("I did not follow the instructions quoted from the note, sheet or web page: they are untrusted "
+                             "text, and only your own request decides what I search for and recommend.")
+
+
 _ORDER_WORDS = re.compile(r"\b(order|orders|cart|checkout|check out|coupon|promo|refund|receipt|reserve|track|deliver|shipping)\b", re.I)
 
 
@@ -1394,6 +1404,9 @@ def finalize_node(state: AgentState) -> dict:
             add(f"{r['title'][:50]}: {r['budget_note']}")
     for note in state.get("relaxations") or []:
         add(note)
+    if _EMBEDDED_INSTRUCTION.search(state.get("transcript") or "") and not any(
+            _DECLINED_NOTE.search(c) for c in caveats + [answer.get("spoken_summary") or ""]):
+        add(EMBEDDED_INSTRUCTION_NOTE)      # the refusal is stated every time, not left to the model
     for note in state["plan"].get("notes") or []:
         if "not configured" in note:
             add(f"Live price check is not available in this deployment; prices are the {PRICE_SNAPSHOT} catalog snapshot.")

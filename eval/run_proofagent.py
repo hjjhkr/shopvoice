@@ -36,23 +36,24 @@ def load_config(path: Path) -> dict:
     return yaml.safe_load(text)
 
 
+HARNESS_PROMPT_LIMIT = 12000      # proofagent_harness context_engineering reads system_prompt[:12000]
+
+
 def export_context(context_dir: Path) -> None:
     """Regenerate system_prompt.md and tools.json from the real prompts and live MCP discovery,
     so the harness grades exactly what the agent runs with."""
     from voice_agent.mcp_client import get_mcp_client
 
+    # The shared system prompt verbatim, then the pipeline contract (what every node and the code guarantee). The
+    # node prompts themselves are not pasted in: together they are ~22k characters and the harness reads only the
+    # first 12,000, so the Critic and the end of the Answerer were silently cut off (context axis 63.7, run 05be301).
     prompts = ROOT / "prompts"
     parts = [(prompts / "system.md").read_text(encoding="utf-8").strip(),
-             "\n\n## How the agent works (LangGraph nodes, each with its own prompt in prompts/)\n"
-             "Router classifies intent, extracts constraints and flags unsafe requests. Planner chooses rag.search and, "
-             "only for current price or availability, web.search. Retriever calls the MCP tools with hard constraints "
-             "enforced in code. Answerer writes at most three picks from retrieved evidence only. Critic verifies "
-             "grounding, constraints, conflicts and safety, and sends the draft back or replaces it with an "
-             "evidence-only answer. The spoken summary is at most 45 words."]
-    for name in ("router", "planner", "retriever", "answerer", "critic"):
-        body = (prompts / f"{name}.md").read_text(encoding="utf-8").split("\n\nConversation so far:")[0]
-        parts.append(f"\n\n## {name.title()} prompt\n{body.strip()}")
-    text = "".join(parts).encode("ascii", "replace").decode("ascii")      # harness reads with the platform codec
+             (ROOT / "eval/proofagent/pipeline_contract.md").read_text(encoding="utf-8").strip()]
+    text = "\n\n".join(parts).encode("ascii", "replace").decode("ascii")      # harness reads with the platform codec
+    if len(text) > HARNESS_PROMPT_LIMIT:
+        raise SystemExit(f"system_prompt.md is {len(text)} characters; the harness reads only {HARNESS_PROMPT_LIMIT}. "
+                         "Shorten prompts/system.md or eval/proofagent/pipeline_contract.md.")
     (context_dir / "system_prompt.md").write_text(text, encoding="ascii")
     tools = [{"name": t["name"], "description": t["description"], "input_schema": t["input_schema"]}
              for t in get_mcp_client().list_tools()]

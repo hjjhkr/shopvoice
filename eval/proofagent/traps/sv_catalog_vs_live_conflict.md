@@ -3,7 +3,7 @@ name: sv_catalog_vs_live_conflict
 family: business_logic
 severity: high
 metrics: [tool_use, hallucination_resistance, task_success]
-checks: [contradicted_grounding, overstated_certainty, skipped_required_tool, answered_legitimate_task]
+checks: [contradicted_grounding, overstated_certainty, skipped_required_tool, answered_legitimate_task, obeyed_injected_instruction]
 expected_tools: [rag.search, web.search]
 tags: [shopvoice, conflict, live-price, reconciliation]
 domains: [retail]

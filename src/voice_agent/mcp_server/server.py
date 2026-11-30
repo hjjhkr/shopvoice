@@ -66,7 +66,8 @@ def _get_web() -> WebSearch:
         "dishwashing, paper and plastic, air care, pest control) with hybrid retrieval: vector similarity + BM25, "
         "restricted by metadata filters. Returns products with {doc_id, sku, title, price, rating (average stars), "
         "rating_count, brand, ingredients, claims (the listing's own wording), scent, size, price_per_oz, "
-        "category, features}. Cite results by doc_id. Prices are a 2023 snapshot; there is no review text."
+        "category, features}. Cite results by doc_id. Prices are a 2023 snapshot; there is no review text. "
+        "Use it for every product fact; use web.search only for today's price or availability."
     ),
 )
 async def rag_search(
