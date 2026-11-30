@@ -12,9 +12,11 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import threading
 import time
 from typing import Annotated, Any, Optional
 
+import anyio
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
@@ -36,14 +38,17 @@ mcp = FastMCP(
 )
 
 _store = None
+_store_lock = threading.Lock()      # rag.search runs on worker threads: build the store once, not once per thread
 _web: WebSearch | None = None
 
 
 def _get_store():
     global _store
     if _store is None:
-        from ..rag.store import ProductStore
-        _store = ProductStore()
+        with _store_lock:
+            if _store is None:
+                from ..rag.store import ProductStore
+                _store = ProductStore()
     return _store
 
 
@@ -64,7 +69,7 @@ def _get_web() -> WebSearch:
         "category, features}. Cite results by doc_id. Prices are a 2023 snapshot; there is no review text."
     ),
 )
-def rag_search(
+async def rag_search(
     query: Annotated[str, Field(description="What to look for, e.g. 'eco-friendly stainless steel cleaner'")],
     top_k: Annotated[int, Field(description="Number of products to return", ge=1, le=20)] = 5,
     max_price: Annotated[Optional[float], Field(description="Budget ceiling in USD (inclusive)")] = None,
@@ -77,7 +82,9 @@ def rag_search(
     args = {"query": query, "top_k": top_k, "max_price": max_price, "min_price": min_price,
             "brand": brand, "category": category, "min_rating": min_rating}
     try:
-        results = _get_store().search(**args)
+        # One MCP server serves every user. The search is CPU work (embedding, BM25, Chroma); run on the event loop
+        # it would make every other user's rag.search and web.search wait. On a worker thread they overlap.
+        results = await anyio.to_thread.run_sync(lambda: _get_store().search(**args))
         out: dict[str, Any] = {"results": results, "meta": {"count": len(results), "index": CATALOG_SOURCE_ID}}
     except Exception as e:   # surface as data so the agent can react instead of crashing
         out = {"results": [], "meta": {"count": 0}, "error": f"{type(e).__name__}: {e}"}

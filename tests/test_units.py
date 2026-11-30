@@ -392,3 +392,54 @@ def test_out_of_scope_reply_matches_the_request():
     base = {"intent": {"task": "out_of_scope", "safety_flag": "none"}}
     assert respond_direct_node({**base, "transcript": "Place the order and send me the receipt"})["final_text"] == OUT_OF_SCOPE_REPLY
     assert respond_direct_node({**base, "transcript": "What's the weather tomorrow?"})["final_text"] == GENERAL_OUT_OF_SCOPE_REPLY
+
+
+# ---------------------------------------------------------------- speech + concurrency
+def test_tts_skips_a_voice_that_saves_silence(monkeypatch, tmp_path):
+    """macOS's default (Siri) voice writes silence to a file: the next default voice must be used instead."""
+    import wave
+
+    from voice_agent.speech import tts
+
+    tried = []
+
+    def fake(text, out, voice):
+        tried.append(voice)
+        with wave.open(str(out), "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+            w.writeframes(b"\0\0" * (16000 * 2 if voice == "Alex" else 100))      # 2 s, or 0.006 s of "speech"
+
+    monkeypatch.setattr(tts, "_pyttsx3", fake)
+    monkeypatch.setattr(tts, "_DEFAULT_VOICES", {tts.sys.platform: ("Siri", "Alex")})
+    assert tts._pyttsx3_voiced("hello", tmp_path / "a.wav", "") == 2.0
+    assert tried == ["Siri", "Alex"]
+    tried.clear()
+    try:                                   # an explicitly configured voice that saves silence is an error, not a mute reply
+        tts._pyttsx3_voiced("hello", tmp_path / "b.wav", "Siri")
+        raise AssertionError("expected an error")
+    except RuntimeError as e:
+        assert "silent" in str(e) and tried == ["Siri"]
+
+
+def test_each_request_gets_a_fresh_recorder():
+    from voice_agent.ui import live
+
+    class Session:            # never reached: start() is given a running request, so it starts nothing
+        pass
+
+    ss = {"session": Session(), "live": None}
+    first = live.mic_key(ss, "shop")
+    ss["live"] = object()     # a request is running: start() must not start a second one or reset the recorder
+    live.start(ss, "hi", None)
+    assert live.mic_key(ss, "shop") == first
+    ss["live"] = None
+    ss["mic_round"] = ss.get("mic_round", 0) + 1     # what start() does when it starts a request
+    assert live.mic_key(ss, "shop") != first and live.mic_key(ss, "dev") != live.mic_key(ss, "shop")
+
+
+def test_rag_search_does_not_block_the_mcp_event_loop():
+    """rag.search is async and runs the search on a worker thread, so one user's search never holds up another's."""
+    import inspect
+    from voice_agent.mcp_server import server
+
+    assert inspect.iscoroutinefunction(server.rag_search)

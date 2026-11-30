@@ -89,7 +89,14 @@ def start(ss: MutableMapping, text: str | None, audio: str | None) -> LiveRun:
     if ss.get("live") is None:
         ss["live"] = LiveRun(ss["session"], text, audio, ss.get("speak", True))
         ss["run_error"] = None
+        ss["mic_round"] = ss.get("mic_round", 0) + 1     # both views key their recorder on this: a fresh mic per question
     return ss["live"]
+
+
+def mic_key(ss: MutableMapping, view: str) -> str:
+    """Widget key of the recorder in `view`. It changes after every request, so the next question starts from an
+    empty recorder instead of the last clip (which would also have to be recognised as already sent)."""
+    return f"{view}_mic_{ss.get('mic_round', 0)}"
 
 
 def busy(ss: MutableMapping) -> bool:

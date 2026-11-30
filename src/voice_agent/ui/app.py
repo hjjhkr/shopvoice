@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import html
 import json
-import tempfile
+import threading
 from pathlib import Path
 
 import pandas as pd
@@ -25,10 +25,23 @@ from voice_agent.llm import llm_status
 from voice_agent.pipeline import AgentSession
 from voice_agent.runtime_guard import checkpoints as proofagent_checkpoints, last_usage
 from voice_agent.ui import live
+from voice_agent.ui.shopper import save_clip
 
 st.set_page_config(page_title="ShopVoice · voice product discovery", page_icon="🎙", layout="wide",
                    initial_sidebar_state="collapsed")
 settings = get_settings()
+
+
+@st.cache_resource(show_spinner=False)
+def _warm_up_speech() -> bool:
+    """Once per server process, shared by every user: load the speech model in the background, so that the first
+    person who speaks does not wait for it (voice is the main input)."""
+    from voice_agent.speech.asr import warm_up
+    threading.Thread(target=warm_up, name="asr-warm-up", daemon=True).start()
+    return True
+
+
+_warm_up_speech()
 
 EXAMPLES = [
     ("Search", "Recommend an eco-friendly stainless steel cleaner under fifteen dollars"),
@@ -819,7 +832,6 @@ def render_side(status: dict, rows: list[dict], headline_extra: str = "") -> Non
 if "session" not in st.session_state:
     st.session_state.session = AgentSession()
     st.session_state.turns = []          # [{"result": final state, "events": [(node, update), ...]}], newest last
-    st.session_state.last_audio_id = None
     st.session_state.autoplay_turn = None
 
 st.markdown(CSS, unsafe_allow_html=True)
@@ -880,24 +892,20 @@ with tab_chat:
     request_audio: str | None = None
     request_text: str | None = None
     with st.container(border=True):
-        col_mic, col_text = st.columns([1, 2.2], gap="large")
+        # Voice first: the recorder is the main input, typing the alternative. Both widgets are keyed on the request
+        # counter (live.mic_key), so each question starts from an empty recorder and an empty upload box.
+        col_mic, col_text = st.columns([1.5, 1.7], gap="large")
         with col_mic:
-            st.markdown("<div class='sv-label'>Speak</div>", unsafe_allow_html=True)
-            recording = st.audio_input("Record your request", label_visibility="collapsed", disabled=busy)
+            st.markdown("<div class='sv-label'>🎙 Speak your request · voice in, voice out</div>", unsafe_allow_html=True)
+            recording = st.audio_input("Record your request", key=live.mic_key(st.session_state, "dev"),
+                                       label_visibility="collapsed", disabled=busy)
             upload = st.file_uploader("or upload a WAV / MP3", type=["wav", "mp3", "m4a"], label_visibility="collapsed",
-                                      disabled=busy)
+                                      key=live.mic_key(st.session_state, "dev_upload"), disabled=busy)
             clip = recording or upload
-            if clip is not None:
-                clip_id = f"{getattr(clip, 'name', 'rec')}-{clip.size}"
-                if clip_id != st.session_state.last_audio_id:      # process each new clip once
-                    st.session_state.last_audio_id = clip_id
-                    suffix = Path(getattr(clip, "name", "rec.wav")).suffix or ".wav"
-                    settings.audio_dir.mkdir(parents=True, exist_ok=True)
-                    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix, dir=settings.audio_dir) as f:
-                        f.write(clip.getvalue())
-                        request_audio = f.name
+            if clip is not None and not busy:
+                request_audio = save_clip(clip, settings)
         with col_text:
-            st.markdown("<div class='sv-label'>or type</div>", unsafe_allow_html=True)
+            st.markdown("<div class='sv-label'>or type instead</div>", unsafe_allow_html=True)
             typed = st.chat_input("Working on the last request…" if busy else "Ask for a product, a comparison, or a current price…",
                                   disabled=busy)
             if typed:

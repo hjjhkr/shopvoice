@@ -79,6 +79,26 @@ def _pyttsx3(text: str, out: Path, voice: str) -> None:
         _ensure_pcm_wav(out)
 
 
+# Voices tried when TTS_VOICE is not set. macOS's default system voice is often a Siri voice: it speaks aloud, but
+# written to a file it is silence (a ~0.01 s file), so every spoken answer was mute. A named voice renders properly.
+# "" (the system default) comes last, so other systems keep their default voice when none of these exist.
+_DEFAULT_VOICES = {"darwin": ("Samantha", "Alex", "Daniel")}
+MIN_SECONDS = 0.3      # anything shorter is not speech
+
+
+def _pyttsx3_voiced(text: str, out: Path, voice: str) -> float | None:
+    """Synthesize with the configured voice, or the first default voice that produces real audio."""
+    candidates = [voice] if voice else [*_DEFAULT_VOICES.get(sys.platform, ()), ""]
+    seconds = None
+    for candidate in candidates:
+        _pyttsx3(text, out, candidate)
+        seconds = _wav_seconds(out)
+        if seconds is None or seconds >= MIN_SECONDS:
+            return seconds
+    raise RuntimeError(f"TTS produced silent audio ({seconds} s) with voice(s) {candidates}; set TTS_VOICE to an "
+                       "installed voice that can be saved to a file (on macOS e.g. Samantha)")
+
+
 def _openai(text: str, out: Path, model: str, voice: str) -> None:
     from openai import OpenAI
 
@@ -100,8 +120,7 @@ def synthesize(text: str, out_path: str | Path | None = None) -> dict[str, Any]:
         _openai(text, out, settings.tts_model, settings.tts_voice)
         seconds = round(len(text.split()) / 2.6, 1)          # estimate (~155 wpm)
     else:
-        _pyttsx3(text, out, settings.tts_voice)
-        seconds = _wav_seconds(out)
+        seconds = _pyttsx3_voiced(text, out, settings.tts_voice)
     if not out.exists() or out.stat().st_size == 0:
         raise RuntimeError(f"TTS provider '{provider}' produced no audio")
     return {"path": str(out), "provider": provider, "seconds": seconds,
