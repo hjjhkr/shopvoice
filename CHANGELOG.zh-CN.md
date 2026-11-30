@@ -6,6 +6,28 @@ ShopVoice 的改动记录，最新的在最前面。每条都附有对应的 Pul
 
 ---
 
+## 2026-11-30 · 旧版浏览器不再白屏
+
+Pull Request [#16](https://github.com/hjjhkr/shopvoice/pull/16)。
+
+### 修复
+
+- **Safari 16 打开是白屏。**
+  - Safari 16.6 下载了页面，但 Streamlit 的前端在连上服务器之前就停住了。
+  - 现在每个浏览器都会先运行一小段脚本（`deploy/browser-shim.js`），再运行 Streamlit 的代码。它会补上旧浏览器缺少的较新 JavaScript 功能。
+  - 如果 15 秒后页面仍是空的，会用中英文提示访客：更新浏览器（Safari 17 或更新），或改用 Chrome。以前页面会一直白屏。
+
+### 新增
+
+- **浏览器启动出错会报告给服务器。** 报错、脚本加载失败或页面空白，都会以 `/_diag/browser` 记录在访问日志里，并带上是哪种浏览器。
+- 服务每次启动时都会把这段脚本放进 Streamlit 的页面（`deploy/inject_browser_shim.py`）。
+
+### 测试
+
+95 个通过（另有 10 个需手动开启的 ProofAgent 实时测试）。新增：脚本只注入一次，位置在编码声明之后、Streamlit 代码之前。
+
+---
+
 ## 2026-11-30 · iOS 禁止浏览器使用麦克风时给出明确提示
 
 Pull Request [#15](https://github.com/hjjhkr/shopvoice/pull/15)。
