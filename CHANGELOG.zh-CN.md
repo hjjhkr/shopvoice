@@ -6,6 +6,20 @@ ShopVoice 的改动记录，最新的在最前面。每条都附有对应的 Pul
 
 ---
 
+## 2026-11-30 · iOS 禁止浏览器使用麦克风时给出明确提示
+
+Pull Request [#15](https://github.com/hjjhkr/shopvoice/pull/15)。
+
+### 改动
+
+- **iOS 禁止浏览器这个 App 使用麦克风时，按钮会明确说明。**
+  - 在 iPhone 上，Chrome、Firefox、Edge 要先得到 iOS 系统允许，才能使用麦克风。系统不允许时，任何网页都弹不出询问，申请会被立刻拒绝。
+  - 一台 iPhone 的诊断日志正好显示了这种情况，并在手机上确认了原因。
+  - 现在的提示会写明是哪个浏览器、要改哪项设置（设置 → App → Chrome → 麦克风），并建议改用 Safari。
+- **诊断日志记录被拒申请的耗时。** 远小于 1 秒，说明根本没有弹出询问。
+
+---
+
 ## 2026-11-30 · iPhone 能正常弹出麦克风授权
 
 Pull Request [#14](https://github.com/hjjhkr/shopvoice/pull/14)。
