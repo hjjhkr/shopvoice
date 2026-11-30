@@ -43,7 +43,10 @@ class Intent(BaseModel):
     named_products: list[str] = Field(
         default_factory=list,
         description="Specific products the user names by title or model in THIS message (e.g. 'Easy-Off Heavy Duty Oven "
-                    "Cleaner'), max 2. Not generic types such as 'a Clorox product'.")
+                    "Cleaner'), max 4. Not generic types such as 'a Clorox product'.")
+    num_options: Optional[int] = Field(
+        None, description="How many options the user asked to see ('show me six', 'top 5', 'compare these four'), 1-10. "
+                          "Empty when the user gave no number.")
     wants_live_info: bool = Field(False, description="User asked for current/latest price or availability")
     safety_flag: SafetyFlag = "none"
     safety_reason: str = ""
@@ -78,10 +81,13 @@ class Pick(BaseModel):
 class AnswerDraft(BaseModel):
     """What the Answerer LLM writes. Product fields (title, price, rating,
     ingredients) are NOT generated - code copies them from evidence by doc_id."""
-    picks: list[Pick] = Field(default_factory=list, description="Up to 3 products, best first")
+    picks: list[Pick] = Field(default_factory=list, description="Best first; as many as the user asked for (3 by default)")
     spoken_summary: str = Field(description="<= 45 words, natural speech, names the top pick")
     caveats: list[str] = Field(default_factory=list)
     follow_up_question: str = ""
+    comparison: list[str] = Field(default_factory=list,
+                                  description="Comparison mode only: 2-4 short points contrasting the picks, from evidence values")
+    recommendation: str = Field("", description="Comparison mode only: which pick to choose for which need, and why")
 
 
 class Critique(BaseModel):

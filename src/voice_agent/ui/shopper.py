@@ -21,6 +21,7 @@ from typing import Any
 
 import streamlit as st
 
+from voice_agent.catalog import PRICE_SNAPSHOT
 from voice_agent.ui import live
 from voice_agent.ui.mic import mic
 
@@ -80,6 +81,17 @@ CSS = """
 .sh-card .tags span{font-size:.72rem;background:#eef7f1;color:#1f6e43;border-radius:999px;padding:.08rem .5rem}
 .sh-card .tags span.warn{background:#fdf1e7;color:#a3501a}
 .sh-card a{font-size:.83rem;text-decoration:none;color:#2a78d6;font-weight:600;margin-top:auto}
+.sh-cmp{background:#fff;border:1px solid #e6eaf0;border-radius:16px;padding:.9rem 1rem;margin:.8rem 0;box-shadow:0 2px 12px rgba(20,40,80,.05)}
+.sh-cmp h4{margin:0 0 .5rem;font-size:1rem}
+.sh-cmp .tbl{overflow-x:auto}
+.sh-cmp table{border-collapse:collapse;width:100%;font-size:.84rem}
+.sh-cmp th,.sh-cmp td{border-bottom:1px solid #eef1f5;padding:.35rem .5rem;text-align:left;vertical-align:top}
+.sh-cmp th{color:#3d4757;font-weight:600;background:#fafbfd}
+.sh-cmp td:first-child{color:#8a93a2;white-space:nowrap}
+.sh-cmp ul{margin:.6rem 0 .2rem;padding-left:1.1rem;font-size:.9rem;color:#3d4757}
+.sh-cmp .rec{background:#eef5fd;border-radius:12px;padding:.6rem .8rem;margin-top:.6rem;font-size:.92rem;color:#1b2430}
+.sh-cmp .rev{font-size:.84rem;color:#4b5563;margin-top:.6rem}
+.sh-cmp .rev a{color:#2a78d6;text-decoration:none;font-weight:600}
 .sh-lab{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:#8a93a2;font-weight:600;margin:.7rem 0 .3rem}
 </style>
 """
@@ -195,7 +207,7 @@ def product_card(r: dict, rank: int, max_price: float | None) -> str:
     live = ""
     if r.get("live_price") is not None:
         out = r.get("live_availability") == "out_of_stock"
-        live = (f'<div class="live{" out" if out else ""}">Now {money(r["live_price"])} online'
+        live = (f'<div class="live{" out" if out else ""}">Today online {money(r["live_price"])}'
                 f'{" · out of stock" if out else " · in stock" if r.get("live_availability") == "in_stock" else ""}</div>')
     tags = [f"<span>{esc(t.strip())}</span>" for t in (r.get("claims") or "").split(",")[:3] if t.strip()]
     if r.get("budget_note") or (max_price is not None and (r.get("price") or 0) > max_price):
@@ -207,10 +219,32 @@ def product_card(r: dict, rank: int, max_price: float | None) -> str:
     why = _ID.sub("", r.get("why") or "")
     return (f'<div class="sh-card{" top" if rank == 1 else ""}">' + ('<div class="rib">Top pick</div>' if rank == 1 else "")
             + f'<div class="img">{img}</div><div class="nm" title="{esc(r["title"])}">{esc(r["title"])}</div>'
-            f'<div class="pr">{money(r.get("price"))}<small>listed price</small></div>{live}{rating}'
+            f'<div class="pr">{money(r.get("price"))}<small>{PRICE_SNAPSHOT} catalog price</small></div>{live}{rating}'
             + (f'<div class="tags">{"".join(tags)}</div>' if tags else "")
             + f'<div class="why">{esc(why[:180])}</div>'
             + (f'<a href="{esc(link)}" target="_blank" rel="noopener">View product ↗</a>' if link else "") + "</div>")
+
+
+def comparison_html(answer: dict, recs: list[dict]) -> str:
+    """Side-by-side table (values copied from the catalog by code), the analysis, the recommendation and the web reviews."""
+    table = answer.get("comparison_table") or {}
+    if not table.get("rows"):
+        return ""
+    head = "".join(f"<th>{esc(c)}</th>" for c in [""] + table["columns"])
+    body = "".join("<tr>" + "".join(f"<td>{esc(v)}</td>" for v in row) + "</tr>" for row in table["rows"])
+    points = "".join(f"<li>{esc(_ID.sub('', p))}</li>" for p in answer.get("comparison") or [])
+    rec = answer.get("recommendation") or ""
+    reviews = "".join(
+        f'<div>“{esc(w["excerpt"][:180])}…” — <a href="{esc(w["url"])}" target="_blank" rel="noopener">{esc(w["source"])}</a>'
+        f' <small>({esc(short(r["title"], 32))})</small></div>'
+        for r in recs for w in r.get("web_reviews") or [])
+    return ('<div class="sh-cmp"><h4>Side by side</h4>'
+            f'<div class="tbl"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+            + (f"<ul>{points}</ul>" if points else "")
+            + (f'<div class="rec">👉 {esc(_ID.sub("", rec))}</div>' if rec else "")
+            + (f'<div class="rev"><b>What reviewers say online</b> (opinions from web pages, not catalog facts){reviews}</div>'
+               if reviews else "")
+            + "</div>")
 
 
 def clean_note(text: str) -> str | None:
@@ -226,14 +260,20 @@ def follow_ups(result: dict) -> list[str]:
     c = (result.get("intent") or {}).get("constraints") or {}
     out = []
     if recs:
-        out.append("Show me cheaper options")
-        if len(recs) > 1:
+        if len(recs) > 1 and not answer_has_comparison(result):
             out.append("Compare the top two")
+        if len(recs) <= 3:
+            out.append("Show me 6 options")
+        out.append("Show me cheaper options")
         if recs[0].get("live_price") is None:
             out.append(f"What's the current price of the {short(recs[0]['title'], 40)}?")
     elif c.get("max_price") is not None:
         out.append(f"Try a budget of {money(c['max_price'] * 1.5)}")
-    return out[:3]
+    return out[:4]
+
+
+def answer_has_comparison(result: dict) -> bool:
+    return bool(((result.get("answer") or {}).get("comparison_table") or {}).get("rows"))
 
 
 def render_turn(turn: dict, idx: int, latest: bool, autoplay: bool, busy: bool = False) -> None:
@@ -253,9 +293,13 @@ def render_turn(turn: dict, idx: int, latest: bool, autoplay: bool, busy: bool =
         st.audio(audio["path"], autoplay=autoplay)
     if recs:
         max_price = ((result.get("intent") or {}).get("constraints") or {}).get("max_price")
-        cols = st.columns(min(3, len(recs)), gap="medium")
-        for i, r in enumerate(recs[:3]):
-            cols[i].markdown(product_card(r, i + 1, max_price), unsafe_allow_html=True)
+        for start in range(0, len(recs), 3):      # three cards per row, as many rows as there are picks
+            cols = st.columns(min(3, len(recs)), gap="medium")
+            for j, r in enumerate(recs[start:start + 3]):
+                cols[j].markdown(product_card(r, start + j + 1, max_price), unsafe_allow_html=True)
+        cmp = comparison_html(answer, recs)
+        if cmp:
+            st.markdown(cmp, unsafe_allow_html=True)
     notes = [n for n in (clean_note(c) for c in answer.get("caveats") or []) if n]
     if notes:
         with st.expander("Good to know", expanded=False):

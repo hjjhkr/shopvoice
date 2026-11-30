@@ -6,6 +6,37 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · Real comparisons, any number of options, web reviews
+
+Pull request [#20](https://github.com/hjjhkr/shopvoice/pull/20).
+
+### Added
+
+- **As many options as you ask for.**
+  - "Show me 6 options" now returns 6 picks instead of always 3. The default is 3 and the maximum is 10.
+  - Results show three cards per row, in as many rows as needed.
+  - Quantities such as "a 2 pack" or "under 15 dollars" are not mistaken for a number of options.
+- **Comparisons that actually compare.**
+  - "Compare the top two", "compare these four" or comparing named products now shows a side-by-side table: 2023
+    catalog price, rating and number of ratings, price per ounce, size, scent and brand. Code copies the values from
+    the catalog.
+  - Below the table are a short analysis and a recommendation saying which product suits which need.
+  - If the model's text is rejected, a version computed from the catalog values is shown instead.
+- **Web reviews as evidence in comparisons.**
+  - For each compared product, the agent searches the web for reviews in parallel, adding about 1–2 seconds.
+  - It keeps only snippets that read as an opinion about that product: never the brand's own site or product copy, and
+    only the sentences that carry the opinion.
+  - The answer may cite them only as opinions, naming the site, and never for prices, ratings or safety claims. They
+    are listed under "What reviewers say online" with links.
+
+### Changed
+
+- **The 2023 catalog is the default source.** Prices and budgets always use it, and it is labelled "2023 catalog
+  price". Today's online price is still looked up only when you ask for it.
+- The evaluation wrapper labelled catalog prices as "Jan 2020"; it now says 2023, like the rest of the app.
+
+---
+
 ## 2026-11-30 · Requirements the agent no longer bends
 
 Pull request [#19](https://github.com/hjjhkr/shopvoice/pull/19). Fixes the weak spots found by the ProofAgent
