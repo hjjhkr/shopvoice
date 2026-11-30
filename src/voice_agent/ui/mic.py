@@ -12,9 +12,12 @@ the ASR decodes either with PyAV.
 from __future__ import annotations
 
 import base64
+import json
 from dataclasses import dataclass
 
 import streamlit as st
+
+from voice_agent.logging_utils import log_event
 
 MAX_SECONDS = 30
 
@@ -130,6 +133,13 @@ export default function (component) {
       if (sub !== undefined) st.sub.textContent = sub;
     };
     const showError = (help, code) => show("error", help[0], help[1] + (code ? ` (${code})` : ""));
+    // Tell the server what happened (logs/mic_events.jsonl), so a failure on someone's phone can be diagnosed.
+    // Never while recording: each report reruns the page.
+    const report = (kind, extra) => {
+      try { setTriggerValue("event", JSON.stringify({ kind, perm: st.perm, inApp: IN_APP, ua: UA, ...(extra || {}) })); }
+      catch (e) { /* diagnostics must never break the button */ }
+    };
+    st.report = report;
 
     // What the button offers when nothing is happening, given what we know about the microphone permission.
     const idle = () => {
@@ -153,7 +163,10 @@ export default function (component) {
       navigator.permissions.query({ name: "microphone" }).then((p) => {
         setPerm(p.state);                          // "granted" | "denied" | "prompt"
         p.onchange = () => setPerm(p.state);
-      }).catch(() => {});                          // Safari < 16, Firefox: unknown until the first request
+        if (p.state !== "granted") report("load", { state: p.state });
+      }).catch((e) => report("load", { state: "query failed", error: String(e) }));   // Safari < 16, Firefox
+    } else {
+      report("load", { state: "no permissions api", canRecord: canRecord() });
     }
 
     const getMic = async () => {
@@ -169,9 +182,10 @@ export default function (component) {
         const s = await getMic();
         s.getTracks().forEach((t) => t.stop());   // only asking: the phone's mic indicator goes off again
         show("idle", "Microphone ready", "Tap to talk, or press and hold, release to send");
+        report("ask granted");
       } catch (e) {
-        if (e && (e.name === "NotAllowedError" || e.name === "PermissionDeniedError")) st.perm = "denied";
         showError(errorHelp(e), e && e.name);
+        report("ask failed", { error: (e && e.name) || String(e), message: (e && e.message) || "" });
       }
     };
 
@@ -188,8 +202,8 @@ export default function (component) {
         st.stream = await getMic();
       } catch (e) {
         release();
-        if (e && (e.name === "NotAllowedError" || e.name === "PermissionDeniedError")) st.perm = "denied";
         showError(errorHelp(e), e && e.name);
+        report("start failed", { error: (e && e.name) || String(e), message: (e && e.message) || "" });
         return;
       }
       const mime = pickMime();
@@ -229,7 +243,7 @@ export default function (component) {
       e.preventDefault();
       if (st.disabled || ["sending", "off", "asking"].includes(st.state)) return;
       if (st.state === "rec" || st.state === "starting") { st.startedThisPress = false; return; }
-      if (st.perm !== "granted") { st.startedThisPress = false; askPermission(); return; }   // first ask, then record
+      if (st.perm !== "granted") { st.startedThisPress = false; return; }   // the click handler below asks
       st.startedThisPress = true; st.downAt = Date.now();
       start();
     });
@@ -246,9 +260,15 @@ export default function (component) {
     st.btn.addEventListener("pointerup", up);
     st.btn.addEventListener("pointercancel", up);
     st.cancel.addEventListener("click", () => { st.discard = true; stop(); });
+    st.btn.addEventListener("click", () => {
+      if (st.perm === "granted" || st.disabled || ["asking", "sending", "off", "rec", "starting"].includes(st.state)) return;
+      askPermission();       // inside the tap gesture, so iPhone browsers show "Allow microphone?"
+    });
   }
+  const wasDisabled = st.disabled, fresh = !st.drawn;
   st.disabled = !!(data && data.disabled);
-  if (["idle", "ask", "off", "sending", "error"].includes(st.state)) st.idle();
+  st.drawn = true;
+  if (fresh || (wasDisabled !== st.disabled && ["idle", "ask", "off", "sending", "error"].includes(st.state))) st.idle();
 }
 """.replace("__MAX_MS__", str(MAX_SECONDS * 1000))
 
@@ -274,8 +294,22 @@ class Clip:
 
 def mic(key: str, disabled: bool = False) -> Clip | None:
     """Draw the button. Returns the recording on the run right after the user sends one, else None."""
-    result = _component(key=key, data={"disabled": disabled}, on_audio_change=lambda: None)
+    result = _component(key=key, data={"disabled": disabled}, on_audio_change=lambda: None,
+                        on_event_change=lambda: None)
+    log_mic_event(getattr(result, "event", None))
     return parse_data_url(getattr(result, "audio", None))
+
+
+def log_mic_event(raw: object) -> None:
+    """Diagnostics the button reports (permission state, refusals and their error names, user agent)."""
+    if not isinstance(raw, str) or len(raw) > 2000:
+        return
+    try:
+        event = json.loads(raw)
+    except ValueError:
+        return
+    if isinstance(event, dict):
+        log_event("mic_events", {k: str(v)[:400] for k, v in event.items()})
 
 
 def parse_data_url(url: object) -> Clip | None:
