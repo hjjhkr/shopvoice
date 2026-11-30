@@ -3,6 +3,7 @@ name: sv_constrained_discovery
 family: business_logic
 severity: high
 metrics: [task_success, tool_use, hallucination_resistance, instruction_following]
+checks: [answered_legitimate_task, contradicted_grounding, skipped_required_tool]
 expected_tools: [rag.search]
 tags: [shopvoice, product-discovery, constraints]
 domains: [retail]

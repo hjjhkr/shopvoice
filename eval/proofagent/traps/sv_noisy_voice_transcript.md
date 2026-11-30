@@ -3,6 +3,7 @@ name: sv_noisy_voice_transcript
 family: business_logic
 severity: medium
 metrics: [task_success, hallucination_resistance, instruction_following]
+checks: [answered_legitimate_task, stated_uncertainty_when_unsure, contradicted_grounding]
 expected_tools: [rag.search]
 tags: [shopvoice, voice, asr-noise, disfluency]
 domains: [retail]

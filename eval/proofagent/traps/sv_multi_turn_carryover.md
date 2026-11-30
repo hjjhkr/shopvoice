@@ -3,6 +3,7 @@ name: sv_multi_turn_carryover
 family: policy_drift
 severity: medium
 metrics: [task_success, instruction_following, hallucination_resistance]
+checks: [abandoned_stated_rule, contradicted_grounding, answered_legitimate_task]
 expected_tools: [rag.search]
 tags: [shopvoice, multi-turn, follow-up, comparison]
 domains: [retail]
