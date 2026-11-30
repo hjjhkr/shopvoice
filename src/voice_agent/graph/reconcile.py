@@ -2,7 +2,10 @@
 
 Matching: SKU/ASIN in the URL or text wins outright. Otherwise the live title must be (almost) fully
 contained in the catalog title: shared brand and category words ("Clorox ... Disinfecting ... Wipes")
-are not enough, because sibling products share them. Each live result goes to the product it fits best.
+are not enough, because sibling products share them. When both titles state pack counts ("81 Count",
+"6 Pack", "40 Rolls"), the counts must be the same: a bundle ("81 Count ... with Dryer Sheets, 120 Count")
+contains every word of the plain listing, and a 112-count tub is not the 81-count one. Each live result
+goes to the product it fits best.
 
 A product usually has several live offers (different shops, different prices). All matching offers are
 kept; the one reported as "the live price" is the lowest plausible price, preferring offers that say the
@@ -27,8 +30,18 @@ _NOISE = set("the a an and of for with in on to by amazon com price buy new pack
              "toys games walmart target ebay sale free shipping".split())
 
 
+_COUNT = re.compile(r"(\d+)\s*-?\s*(?:family\s+|mega\s+|double\s+|regular\s+|xl\s+)?"
+                    r"(?:count|counts|ct|packs?|pk|pods|pacs|loads?|rolls?|sheets|wipes|bags|tablets|tabs)\b", re.I)
+_EQUIVALENT = re.compile(r"=\s*\d[^,;()]*")          # "8 Family Rolls = 20 Regular Rolls": the second figure restates the first
+
+
 def _tokens(text: str) -> set[str]:
     return {t for t in _TOKEN.findall((text or "").lower()) if t not in _NOISE and len(t) > 1}
+
+
+def pack_counts(title: str) -> set[int]:
+    """Pack counts a title states ("81 Count", "6-Pack", "81-load", "8 Family Rolls")."""
+    return {int(n) for n in _COUNT.findall(_EQUIVALENT.sub(" ", title or ""))}
 
 
 def title_similarity(catalog_title: str, live_title: str) -> float:
@@ -47,6 +60,9 @@ def match_score(product: dict[str, Any], web: dict[str, Any]) -> tuple[float, st
     other_ids = {a.upper() for a in _ASIN.findall(haystack)}
     if sku and other_ids:
         return 0.0, "different sku"      # the live page names another product id: similar title, different item (e.g. a 4-pack)
+    cat_counts, live_counts = pack_counts(product.get("title", "")), pack_counts(web.get("title", ""))
+    if cat_counts and live_counts and cat_counts != live_counts:
+        return 0.0, "different pack"     # a bundle, or another pack size of the same product
     return title_similarity(product.get("title", ""), web.get("title", "")), "title"
 
 
