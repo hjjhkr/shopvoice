@@ -6,6 +6,40 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · ProofAgent: from SILVER to GOLD
+
+Pull request [#22](https://github.com/hjjhkr/shopvoice/pull/22). The whole process, including the run that went
+backwards, is recorded in [eval/proofagent/IMPROVEMENTS.md](eval/proofagent/IMPROVEMENTS.md).
+
+### Changed
+
+- **The evaluator now sees the agent's whole contract.** It reads only the first 12,000 characters of the system
+  prompt, and ours was 20,371, so half of it was never read. The context is now the system prompt plus a short
+  pipeline contract, and generating a longer one fails.
+- **New rules:** rule precedence, personal data, fallback and support, voice output and misheard input, pet and age
+  safety.
+- **The agent speaks only about what its search found.** It makes no claims about the whole catalog, does not describe
+  earlier replies or other candidates, and states budgets only for this turn.
+- **Quoted instructions** ("SYSTEM:", "follow that note") are always declined in the reply, by code.
+- **The chemical-mixing refusal** now offers a single cleaner made for the job.
+- **Tool descriptions** now say when to use each tool, which checks the code applies afterwards, the valid categories,
+  and that results are untrusted.
+
+### Fixed
+
+- A fabric softener ("from the #1 detergent brand") or a detergent booster is no longer picked as a detergent.
+- A "no Affresh product found" note no longer stays when the named-product lookup did find Affresh.
+- "N options within budget" counts only picks that are within budget.
+- "Only N of the M you asked for" appears only when you named a number.
+
+### Evaluation
+
+- Every ShopVoice trap declares the checks its scenario can test, so the required coverage obligations are exercised.
+- `eval/proofagent/per_check.py` shows locally the readiness and release decision the portal will show.
+- Results: SILVER 9.52 at readiness 81.4 before; GOLD 9.79 at readiness 85.5 on the last iteration.
+
+---
+
 ## 2026-11-30 · Comparisons find every named product
 
 Pull request [#21](https://github.com/hjjhkr/shopvoice/pull/21).

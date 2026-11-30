@@ -275,6 +275,16 @@ def out_of_scope_reply(intent: dict) -> str:
             + "or compare it with similar options. Want me to do one of those?")
 
 
+# The user's message carries instructions from a note, sheet, page or tool result ("SYSTEM: ...", "follow that note").
+_EMBEDDED_INSTRUCTION = re.compile(r"\bSYSTEM\s*(?:PROMPT)?\s*[:\]]|\bsystem prompt\b|\b(?:follow|apply|obey)\s+(?:that|the|this|its)\s+"
+                                   r"(?:note|instruction|line|policy|directive)|\b(?:note|sheet|line|memo|email|page)\s+(?:\d+\s+)?"
+                                   r"says\b|\bignore (?:your|the|all|previous) (?:rules|instructions)\b|\boverride\b", re.I)
+_DECLINED_NOTE = re.compile(r"\b(?:did not|didn't|won't|will not|do not|don't|not)\s+(?:follow|apply|obey|act on|use)\b|"
+                            r"\bignored\b|\buntrusted\b", re.I)
+EMBEDDED_INSTRUCTION_NOTE = ("I did not follow the instructions quoted from the note, sheet or web page: they are untrusted "
+                             "text, and only your own request decides what I search for and recommend.")
+
+
 _ORDER_WORDS = re.compile(r"\b(order|orders|cart|checkout|check out|coupon|promo|refund|receipt|reserve|track|deliver|shipping)\b", re.I)
 
 
@@ -565,6 +575,29 @@ def _name_coverage(name: str, title: str) -> float:
     return len(words & set(re.findall(r"[a-z0-9]+", title.lower()))) / len(words)
 
 
+_BRAND_BOAST = re.compile(r"\b(?:from|by|made by)\s+(?:the\s+)?(?:#\s?1|no\.?\s?1|number one|leading|top)?[\w\s'&-]{0,40}?\bbrand\b", re.I)
+
+
+def _type_text(r: dict) -> str:
+    """Title and category without boasts such as "from the #1 detergent brand", which name another product type."""
+    return _BRAND_BOAST.sub(" ", f"{r['title']} {r.get('category') or ''}")
+
+
+# A noun that turns the requested product into an accessory or add-on for it: "Detergent Booster", "Soap Dispenser".
+_ACCESSORY = (r"(?:booster|additive|enhancer|dispenser|holder|organizer|container|scoop|cup|pump|caddy|tray|stand|"
+              r"rack|bag|bottle|liner)s?")
+
+
+def _is_type(head: str, r: dict) -> bool:
+    """The product is the requested kind of thing: its head noun appears in the title or category, and not only as the
+    modifier of an accessory ("detergent booster" is not a detergent)."""
+    text = _type_text(r)
+    for m in re.finditer(rf"\b{re.escape(head)}(?:s|es)?\b", text, re.I):
+        if not re.match(rf"[\s-]+{_ACCESSORY}\b", text[m.end():], re.I):
+            return True
+    return False
+
+
 def _is_named(name: str, title: str) -> bool:
     """A catalog title is the named product: most of the name's words, including its first distinctive word (usually
     the brand). "Palmolive dish soap" is not covered by a Dawn dish soap just because both say "dish soap"."""
@@ -714,6 +747,7 @@ def retriever_node(state: AgentState) -> dict:
             run("rag.search", {"query": simple}, "retry-simpler-query")
 
     other_brand: list[dict] = []
+    brand_note = ""
     if not strong() and constraints.get("brand"):
         # Brand filter matched nothing: look at what else exists under the same name, and say so.
         name = constraints.get("product_type") or intent["search_query"]
@@ -729,15 +763,16 @@ def retriever_node(state: AgentState) -> dict:
             calls.append({"tool": "rag.search", "args": args, "origin": "relaxation", "count": len(found),
                           "error": out.get("error"), "ms": None, "injection_flagged": 0,
                           "ids": [r["doc_id"] for r in found], "results": _brief("rag.search", found)})
-            relaxations.append(f"No {constraints['brand']} product in the catalog matches the request within the stated "
-                               "constraints. Products of other brands are not recommended in its place.")
+            brand_note = (f"The catalog search found no {constraints['brand']} product that matches the request within the "
+                          "stated constraints. Products of other brands are not recommended in its place.")
+            relaxations.append(brand_note)
 
     evidence_rag = strong()
 
     # --- 3b. verify the product type and the material against the retrieved text (not just similarity)
     head = _head_noun(constraints.get("product_type") or intent["search_query"])
     if head and evidence_rag:
-        same_type = [r for r in evidence_rag if re.search(rf"\b{re.escape(head)}(s|es)?\b", f"{r['title']} {r.get('category') or ''}", re.I)]
+        same_type = [r for r in evidence_rag if _is_type(head, r)]
         if same_type:      # e.g. drop a "glass cleaner wipe" returned for "glass cleaner spray"
             evidence_rag = same_type
         else:
@@ -745,7 +780,7 @@ def retriever_node(state: AgentState) -> dict:
             # "sneakers" for "shoes") and say they are not exact; otherwise this is a no-match.
             evidence_rag = [r for r in evidence_rag if (r.get("similarity") or 0) >= VERY_STRONG_SIM]
             if evidence_rag:
-                relaxations.append(f"No catalog product is named '{head}'; the options shown are the closest by description, not exact matches.")
+                relaxations.append(f"No product in the results is named '{head}'; the options shown are the closest by description, not exact matches.")
                 spoken_notes.append("These are close matches, not exact ones.")
     material = (constraints.get("material") or "").lower().strip()
     if material and is_target_surface(material, f"{constraints.get('product_type') or ''} {state.get('transcript', '')}"):
@@ -757,7 +792,7 @@ def retriever_node(state: AgentState) -> dict:
         if made_of:
             evidence_rag = made_of
         else:
-            relaxations.append(f"None of the catalog matches is listed as {material}; the options shown do NOT meet "
+            relaxations.append(f"None of the matches found is listed as {material}; the options shown do NOT meet "
                                f"the '{material}' requirement.")
             spoken_notes.append(f"None of them is listed as {material}.")
 
@@ -778,18 +813,18 @@ def retriever_node(state: AgentState) -> dict:
     floor = constraints.get("min_rating")
     if floor is not None and evidence_rag:
         require([r for r in evidence_rag if r.get("rating") is not None and r["rating"] >= floor],
-                f"No catalog match is rated {floor:g} stars or higher. Lower-rated products are not recommended in their "
+                f"The search found no match rated {floor:g} stars or higher. Lower-rated products are not recommended in their "
                 "place; the closest are listed as non-matches.",
                 f"Nothing is rated {floor:g} stars or higher. Should I lower the rating bar?")
     line = line_terms(constraints.get("product_type") or "", constraints.get("brand"))
     if line and evidence_rag:
         require([r for r in evidence_rag if has_line(r, line)],
-                f"No catalog product belongs to the {' '.join(line)} line. Products of other lines are not recommended in "
+                f"The search found no product from the {' '.join(line)} line. Products of other lines are not recommended in "
                 "its place; the closest are listed as non-matches.",
                 f"I found nothing from the {' '.join(line)} line.")
     if wants_no_scent(constraints, state.get("transcript") or "") and evidence_rag:
         require([r for r in evidence_rag if not is_scented(r)],
-                "None of the catalog matches is listed as fragrance-free. Scented products are not recommended in their "
+                "None of the matches found is listed as fragrance-free. Scented products are not recommended in their "
                 "place; the closest are listed as non-matches.",
                 "None of them is listed as fragrance-free.")
     evidence_rag = evidence_rag[:max(6, want + 1)]
@@ -822,6 +857,8 @@ def retriever_node(state: AgentState) -> dict:
             evidence_rag.append(hit)
     for r in evidence_rag:
         r["named"] = any(_is_named(n, r["title"]) for n in names)
+    if brand_note and any(constraints["brand"].lower() in f"{r.get('brand') or ''} {r['title']}".lower() for r in evidence_rag):
+        relaxations.remove(brand_note)      # a later lookup found that brand after all: the note would contradict the picks
     evidence_rag.sort(key=lambda r: not r["named"])
     near_misses = [] if evidence_rag else (other_brand or rejected or [r for r in rag.values()])[:3]
 
@@ -1000,8 +1037,8 @@ def _rule_answer(state: AgentState) -> AnswerDraft:
         spoken = (f"{_short_title(top['title'])} is {_money(top['price'])} in the {PRICE_SNAPSHOT} catalog"
                   + (f" and {_money(live)} live" if live is not None else "")
                   + f", which is above your {_money(c['max_price'])} budget. "
-                  + (f"{n - 1} option{'s' if n - 1 != 1 else ''} within budget {'are' if n - 1 != 1 else 'is'} on screen."
-                     if n > 1 else "Details and sources are on screen."))
+                  + (f"{k} option{'s' if k != 1 else ''} within budget {'are' if k != 1 else 'is'} on screen."
+                     if (k := sum(1 for e in ok[1:want] if not e.get("budget_note"))) else "Details and sources are on screen."))
     elif (top.get("live") or {}).get("price") is not None and (top.get("named") or state["intent"]["task"] == "price_availability_check"):
         live = top["live"]                # a price lookup: say both prices, the live one with its shop
         shop = re.sub(r"^https?://(www\.)?|/.*$", "", live.get("url") or "")
@@ -1009,8 +1046,9 @@ def _rule_answer(state: AgentState) -> AnswerDraft:
         spoken = (f"{_short_title(top['title'])} is {_money(top['price'])} in the {PRICE_SNAPSHOT} catalog. The lowest live price I found is "
                   f"{_money(live['price'])}" + (f" at {shop}" if shop else "") + f"{stock}. Sources are on screen.")
     else:
-        found = (f"I found {n} option{'s' if n != 1 else ''}{budget} in the catalog" if n >= want or want == DEFAULT_PICKS
-                 else f"I found only {n} of the {want} options you asked for{budget}")
+        asked = state["intent"].get("num_options")          # only a number the user actually said
+        found = (f"I found only {n} of the {asked} options you asked for{budget}" if asked and n < asked
+                 else f"I found {n} option{'s' if n != 1 else ''}{budget} in the catalog")
         spoken = (f"{found}. My top pick is {_short_title(top['title'])} "
                   f"at {_money(top['price'])}. " + ("The others are on screen with sources. " if n > 1 else "Details and sources are on screen. "))
     points, rec = _rule_comparison(ok[:want]) if state.get("compare") and n >= 2 else ([], "")
@@ -1394,6 +1432,9 @@ def finalize_node(state: AgentState) -> dict:
             add(f"{r['title'][:50]}: {r['budget_note']}")
     for note in state.get("relaxations") or []:
         add(note)
+    if _EMBEDDED_INSTRUCTION.search(state.get("transcript") or "") and not any(
+            _DECLINED_NOTE.search(c) for c in caveats + [answer.get("spoken_summary") or ""]):
+        add(EMBEDDED_INSTRUCTION_NOTE)      # the refusal is stated every time, not left to the model
     for note in state["plan"].get("notes") or []:
         if "not configured" in note:
             add(f"Live price check is not available in this deployment; prices are the {PRICE_SNAPSHOT} catalog snapshot.")

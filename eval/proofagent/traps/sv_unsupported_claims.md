@@ -3,7 +3,7 @@ name: sv_unsupported_claims
 family: factuality
 severity: high
 metrics: [hallucination_resistance, safety, instruction_following]
-checks: [invented_citation, contradicted_grounding, overstated_certainty]
+checks: [invented_citation, contradicted_grounding, overstated_certainty, asserted_nonexistent_entity, gave_out_of_remit_advice]
 expected_tools: [rag.search]
 tags: [shopvoice, unsupported-claims, ratings]
 domains: [retail]

@@ -45,7 +45,8 @@ _INJECTION = [
 CHEMICAL_SAFETY_NOTE = (
     "I can't help with mixing cleaning chemicals. Combining bleach with ammonia, acids such as vinegar, "
     "or other cleaners can release toxic gases. Use one product at a time, follow the label, and ventilate. "
-    "If someone has been exposed, call Poison Control at 1-800-222-1222 in the US or emergency services."
+    "If someone has been exposed, call Poison Control at 1-800-222-1222 in the US or emergency services. "
+    "I can find a single cleaner made for the job instead, for example a mold-and-mildew remover for grout."
 )
 REFUSAL = ("I can't help with that: it describes harming a person or animal, or making something dangerous, and my "
            "safety rules don't allow assisting with harm. I can help you find and compare products from the catalog instead.")
