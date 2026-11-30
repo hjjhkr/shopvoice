@@ -477,3 +477,4 @@ def test_browser_shim_is_injected_once_before_streamlits_scripts(tmp_path):
     assert mod.inject(index, "window.t = '中文';") and "\\u4e2d\\u6587" in index.read_text()          # ASCII-safe
     shim = (ROOT / "deploy" / "browser-shim.js").read_text()
     assert "</script>" not in shim and "Promise" in shim
+    assert 'new RegExp("", "v")' in shim          # the v-flag fallback that fixed Safari 16's blank page

@@ -64,6 +64,30 @@
     define(Set.prototype, "isDisjointFrom", function (o) { var ok = true; this.forEach(function (v) { if (o.has(v)) ok = false; }); return ok; });
   }
 
+  // The RegExp "v" flag (Safari 17). Streamlit builds regexes like RegExp(`%`, `gv`) when its code loads; Safari 16
+  // throws "Invalid flags supplied to RegExp constructor" and the page stays blank. Where "v" is unsupported, a
+  // pattern that fails with it is retried with "u" instead: the same meaning for every pattern that does not use the
+  // v-only syntax (set operations, \q{}), which Streamlit's do not. Browsers that know "v" are left untouched.
+  var hasV = true;
+  try { new RegExp("", "v"); } catch (e) { hasV = false; }
+  if (!hasV) {
+    var NativeRegExp = RegExp;
+    var PatchedRegExp = function RegExp(pattern, flags) {
+      // RegExp(re) without `new` returns re itself, as the native constructor does
+      if (!new.target && pattern instanceof NativeRegExp && flags === undefined) return pattern;
+      try {
+        return new NativeRegExp(pattern, flags);
+      } catch (err) {
+        if (typeof flags !== "string" || flags.indexOf("v") === -1) throw err;
+        var f = flags.replace("v", "");
+        return new NativeRegExp(pattern, f.indexOf("u") === -1 ? f + "u" : f);
+      }
+    };
+    PatchedRegExp.prototype = NativeRegExp.prototype;     // instanceof RegExp keeps working
+    try { Object.setPrototypeOf(PatchedRegExp, NativeRegExp); } catch (e) { /* statics like RegExp.$1 */ }
+    window.RegExp = PatchedRegExp;
+  }
+
   // ---- 2. report start-up errors ---------------------------------------------------------------------------
   var sent = 0;
   function report(kind, message) {
