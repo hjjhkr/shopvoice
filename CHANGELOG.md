@@ -6,6 +6,30 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-29 · Live prices no longer attach to bundles
+
+Pull request [#9](https://github.com/hjjhkr/shopvoice/pull/9).
+
+### Fixed
+
+- **A live price went to the wrong catalog product.**
+  - Asked for the current price of Tide PODS Spring Meadow 81 count, the agent attached a Walmart price to a
+    bundle: Tide PODS 81 count plus Bounce dryer sheets, 120 count.
+  - Live matching only checked that the live title's words appear in the catalog title, and a bundle title contains
+    every word of the plain listing.
+  - The same run counted a 112-count tub as a second offer for the 81-count product.
+- **Now, when both titles state pack counts** (count, ct, pack, loads, rolls…), the counts must be the same.
+  - "8 Family Rolls = 20 Regular Rolls" counts as 8, and "81-load" equals "81 Count".
+  - A product id match and a title without counts are matched as before.
+  - A live listing that states its pack size differently is no longer matched, and the agent says no live price
+    matched: a wrong price is worse than none.
+
+### Tests
+
+91 pass (+10 opt-in live ProofAgent tests). New: one regression test with the real titles.
+
+---
+
 ## 2026-11-28 · Shopper view, live view switching, bilingual docs
 
 Pull request [#7](https://github.com/hjjhkr/shopvoice/pull/7).
