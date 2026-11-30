@@ -168,15 +168,25 @@ _OPINION = re.compile(r"\b(?:reviews?|reviewed|reviewers?|tested|testing|tried|r
                       r"does (?:its|the) job|c[ao]me out (?:clean|looking|fresh|bright))\b", re.I)
 
 
+# Review-site page furniture and masked names: not part of anyone's opinion.
+_REVIEW_NOISE = re.compile(r"\[[A-Z_]+:[A-Z_]+#\d+\]|#{1,6}\s*|Reviewer name:?|Showing \d[\d,]*\s*-\s*\d[\d,]* of [\d,]+ reviews|"
+                           r"Review from\b|Helpful\?|Verified Purchase(?:r)?|Report\b|\b(?:Pros|Cons)\s*(?=Showing|\b)", re.I)
+
+
+def clean_review_text(snippet: str) -> str:
+    return re.sub(r"\s+", " ", _REVIEW_NOISE.sub(" ", snippet or "")).strip()
+
+
 def review_excerpt(snippet: str, limit: int = 280) -> str:
     """The sentences of a snippet that carry the opinion, not the ingredient list or menu text around them."""
-    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+|\n+", snippet or "") if p.strip()]
+    snippet = _REVIEW_NOISE.sub(" ", snippet or "")
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+|\n+", snippet) if p.strip()]
     keep = [p for p in parts if _OPINION.search(p)] or parts
     return re.sub(r"\s+", " ", " ".join(keep)).strip()[:limit]
 
 
 def review_snippet_ok(snippet: str, product_title: str, url: str, brand: str | None = None, page_title: str = "") -> bool:
-    snippet = snippet or ""
+    snippet = clean_review_text(snippet)
     if len(snippet) < 60 or len(_OPINION.findall(snippet)) < 2:
         return False
     domain = re.sub(r"^https?://(www\.)?|/.*$", "", url or "").lower()

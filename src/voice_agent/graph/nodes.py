@@ -565,6 +565,13 @@ def _name_coverage(name: str, title: str) -> float:
     return len(words & set(re.findall(r"[a-z0-9]+", title.lower()))) / len(words)
 
 
+def _is_named(name: str, title: str) -> bool:
+    """A catalog title is the named product: most of the name's words, including its first distinctive word (usually
+    the brand). "Palmolive dish soap" is not covered by a Dawn dish soap just because both say "dish soap"."""
+    words = [w for w in re.findall(r"[a-z0-9]+", name.lower()) if len(w) > 1 and w not in {"the", "and", "for", "with", "price", "of"}]
+    return bool(words) and _name_coverage(name, title) >= NAME_MATCH and words[0] in set(re.findall(r"[a-z0-9]+", title.lower()))
+
+
 def _live_targets(products: list[dict], said: set[str], limit: int = 2) -> list[dict]:
     """The products that get a live price lookup, the ones the user named first.
 
@@ -795,7 +802,7 @@ def retriever_node(state: AgentState) -> dict:
     if price_check and not names:
         names = [intent["search_query"]]
     for name in names:
-        if any(_name_coverage(name, r["title"]) >= NAME_MATCH for r in evidence_rag):
+        if any(_is_named(name, r["title"]) for r in evidence_rag):
             continue
         args = {"query": name[:200], "top_k": 5}
         if user_constraints.get("brand"):
@@ -809,12 +816,12 @@ def retriever_node(state: AgentState) -> dict:
         calls.append({"tool": "rag.search", "args": args, "origin": "named-product", "count": len(found),
                       "error": out.get("error"), "ms": None, "injection_flagged": 0,
                       "ids": [r["doc_id"] for r in found], "results": _brief("rag.search", found)})
-        hit = next((r for r in found if _name_coverage(name, r["title"]) >= NAME_MATCH
+        hit = next((r for r in found if _is_named(name, r["title"])
                     and has_line(r, line_terms(name, user_constraints.get("brand")))), None)
         if hit and all(hit["doc_id"] != r["doc_id"] for r in evidence_rag):
             evidence_rag.append(hit)
     for r in evidence_rag:
-        r["named"] = any(_name_coverage(n, r["title"]) >= NAME_MATCH for n in names)
+        r["named"] = any(_is_named(n, r["title"]) for n in names)
     evidence_rag.sort(key=lambda r: not r["named"])
     near_misses = [] if evidence_rag else (other_brand or rejected or [r for r in rag.values()])[:3]
 

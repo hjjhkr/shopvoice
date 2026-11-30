@@ -6,6 +6,22 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · Comparisons find every named product
+
+Pull request [#21](https://github.com/hjjhkr/shopvoice/pull/21).
+
+### Fixed
+
+- **"Compare Dawn and Palmolive dish soap" showed only Dawn.**
+  - A Dawn title containing "dish soap" was taken as a match for "Palmolive dish soap", so Palmolive was never looked
+    up.
+  - A catalog product now counts as the named one only if its title also has the name's first distinctive word, usually
+    the brand.
+- **Review excerpts no longer show review-site page text** such as "Showing 1-10 of 12,081 reviews", "Reviewer name"
+  or masked names.
+
+---
+
 ## 2026-11-30 · Real comparisons, any number of options, web reviews
 
 Pull request [#20](https://github.com/hjjhkr/shopvoice/pull/20).

@@ -6,6 +6,19 @@ ShopVoice 的改动记录，最新的在最前面。每条都附有对应的 Pul
 
 ---
 
+## 2026-11-30 · 比较时能找到每个指定的商品
+
+Pull Request [#21](https://github.com/hjjhkr/shopvoice/pull/21)。
+
+### 修复
+
+- **"比较 Dawn 和 Palmolive 洗洁精"只显示了 Dawn。**
+  - 标题里含"dish soap"的 Dawn 商品被当成了"Palmolive dish soap"，于是根本没去查 Palmolive。
+  - 现在商品标题还必须包含名称里的第一个关键词（通常是品牌），才算是用户指定的那个商品。
+- **评价摘录不再显示评价网站的页面文字**，例如"Showing 1-10 of 12,081 reviews""Reviewer name"或被遮盖的人名。
+
+---
+
 ## 2026-11-30 · 真正的比较、任意数量的选项、网络评价
 
 Pull Request [#20](https://github.com/hjjhkr/shopvoice/pull/20)。

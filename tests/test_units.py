@@ -599,3 +599,18 @@ def test_review_excerpt_keeps_the_opinion_sentences():
     from voice_agent.graph.rules import review_excerpt
     snippet = "Sodium Citrate\n\nGlycerin\n\nSalt\n\nOur tests found it does its job on grass stains. Buy now at a great price"
     assert review_excerpt(snippet) == "Our tests found it does its job on grass stains."
+
+
+def test_named_product_needs_its_brand_word():
+    from voice_agent.graph.nodes import _is_named
+    assert _is_named("Palmolive dish soap", "Palmolive Ultra Spray Away Dish Soap Spray - 16.9 Fl Oz")
+    assert not _is_named("Palmolive dish soap", "Dawn Ultra Dishwashing Liquid Dish Soap, Original Scent, 28 fl oz")
+    assert _is_named("Easy-Off Heavy Duty Oven Cleaner", "Easy-Off Heavy Duty Oven Cleaner, Regular Scent 14.5 oz")
+
+
+def test_review_page_furniture_is_not_an_opinion():
+    from voice_agent.graph.rules import review_excerpt, review_snippet_ok
+    junk = ("### Cons Showing 1-10 of 12,081 reviews Reviewer name: [PERSON:FIRST_NAME#1] 5 out of 5 stars review "
+            "Review from Reviewer name: [PERSON:FIRST_NAME#2] Dawn Ultra Dishwashing Liquid")
+    assert "[PERSON" not in review_excerpt(junk) and "Showing" not in review_excerpt(junk)
+    assert not review_snippet_ok(junk, "Dawn Ultra Dishwashing Liquid Dish Soap", "https://walmart.com/x", "Dawn")
