@@ -6,6 +6,32 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · Requirements the agent no longer bends
+
+Pull request [#19](https://github.com/hjjhkr/shopvoice/pull/19). Fixes the weak spots found by the ProofAgent
+evaluation in #18.
+
+### Fixed
+
+- **A rating floor is no longer dropped without asking.**
+  - Before: when nothing met "at least 4.5 stars", the agent dropped the filter and recommended lower-rated
+    products.
+  - Now the rating is a hard requirement, like the brand. Lower-rated products are listed only as "closest items
+    (not matches)", and the agent asks whether to lower the rating bar.
+- **A product from another line is no longer recommended in place of the one asked for.**
+  - Before: asking for a "Swiffer WetJet starter kit" could return the Swiffer Duster Starter Kit as a pick.
+  - Now product-line names written like "WetJet" must appear in the product's title or features.
+- **Fragrance-free requests no longer get scented products.**
+  - Before: a "Fresh Citrus" detergent could be picked for a fragrance-free request.
+  - Now products whose title or scent names a scent are left out. "Free & Clear", "Free & Gentle" and "Unscented"
+    lines still count as fragrance-free.
+- **Order requests get a concrete next step.**
+  - The agent still says it cannot order, reserve or send receipts.
+  - It now also offers what it can do for the product just mentioned: show the catalog price and rating, check
+    today's price online, or compare it with similar options.
+
+---
+
 ## 2026-11-30 · Evaluation reports can be uploaded
 
 Pull request [#18](https://github.com/hjjhkr/shopvoice/pull/18).

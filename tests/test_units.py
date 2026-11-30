@@ -478,3 +478,46 @@ def test_browser_shim_is_injected_once_before_streamlits_scripts(tmp_path):
     shim = (ROOT / "deploy" / "browser-shim.js").read_text()
     assert "</script>" not in shim and "Promise" in shim
     assert 'new RegExp("", "v")' in shim          # the v-flag fallback that fixed Safari 16's blank page
+
+
+# ---- hard requirements found by the ProofAgent evaluation (PR #19) ----------------------------------------------
+def test_product_line_terms_and_match():
+    from voice_agent.graph.rules import has_line, line_terms
+    assert line_terms("Swiffer WetJet starter kit", "Swiffer") == ["WetJet"]
+    assert line_terms("fragrance-free laundry detergent", "Seventh Generation") == []
+    assert line_terms("OxiClean stain remover", "OxiClean") == []          # the brand itself is not a line
+    assert not has_line({"title": "Swiffer Duster Starter Kit, White"}, ["WetJet"])
+    assert has_line({"title": "Swiffer WetJet Hardwood Floor Mopping Starter Kit"}, ["WetJet"])
+    assert has_line({"title": "Swiffer Wet Jet Starter Kit"}, ["WetJet"])
+
+
+def test_fragrance_free_request_rejects_scented_products():
+    from voice_agent.graph.rules import is_scented, wants_no_scent
+    assert wants_no_scent({"preferences": ["fragrance-free"]})
+    assert wants_no_scent({}, "an unscented dish soap please")
+    assert not wants_no_scent({}, "a lemon dish soap")
+    assert is_scented({"title": "Seventh Generation Ultra Power Plus Laundry Detergent Packs Fresh Citrus"})
+    assert is_scented({"title": "Tide Pods", "scent": "Lavender"})
+    for free in ("Seventh Generation Laundry Detergent Free & Clear", "Tide Free & Gentle Liquid Laundry Detergent",
+                 "Method Laundry Detergent Free + Clear", "Unscented Dish Soap"):
+        assert not is_scented({"title": free}), free
+    assert not is_scented({"title": "Plain Laundry Detergent"})          # no scent named: not rejected
+
+
+def test_order_request_offers_a_concrete_next_step():
+    from voice_agent.graph.nodes import OUT_OF_SCOPE_REPLY, out_of_scope_reply
+    text = out_of_scope_reply({"named_products": [], "constraints": {"product_type": "Tru Earth laundry strips"}})
+    assert text.startswith("I can't place") and "For Tru Earth laundry strips, I can show the catalog price" in text
+    assert text.endswith("Want me to do one of those?")
+    assert out_of_scope_reply({"constraints": {}}) == OUT_OF_SCOPE_REPLY
+    assert "<" not in out_of_scope_reply({"constraints": {"product_type": "<b>soap</b>"}})
+
+
+def test_no_match_offers_to_lower_the_rating_bar():
+    from voice_agent.graph.nodes import _no_match_answer
+    state = {"intent": {"search_query": "laundry detergent", "constraints": {"product_type": "laundry detergent",
+             "max_price": 15, "min_rating": 4.8}}, "near_misses": [{"title": "Some Detergent 4.3 stars", "doc_id": "d1"}]}
+    a = _no_match_answer(state)
+    assert a["recommendations"] == []
+    assert "rated 4.8 stars or higher" in a["spoken_summary"] and "lower the rating bar" in a["follow_up_question"]
+    assert any("not matches" in c and "[d1]" in c for c in a["caveats"])
