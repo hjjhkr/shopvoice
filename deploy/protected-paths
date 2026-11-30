@@ -1,0 +1,16 @@
+# Core paths of the deployment contract (AGENTS.md, "Deployment contract").
+# One extended regex per line, matched against changed file paths. The auto-deploy reads this list from the version
+# that is live, and when a merge touches one of these it still deploys (if the checks pass) but alerts the owner.
+# Changes that CANNOT be deployed automatically must be marked [deploy:manual] instead (see AGENTS.md).
+^AGENTS\.md$
+^CLAUDE\.md$
+^deploy/
+^pyproject\.toml$
+^\.env\.example$
+^\.streamlit/
+^src/voice_agent/config\.py$
+^src/voice_agent/ui/app\.py$
+^src/voice_agent/mcp_server/server\.py$
+^src/voice_agent/rag/store\.py$
+^src/voice_agent/data/
+^scripts/(setup|build_index|run_ui)\.sh$
