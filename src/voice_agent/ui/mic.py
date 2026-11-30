@@ -3,7 +3,9 @@
 Streamlit's own recorder is a small icon that is hard to hit on a phone and gives little feedback. This button:
   * tap to start, tap again to send, or press and hold, then release to send;
   * turns red and shows a timer while recording, with a cancel button; stops by itself after 30 s;
-  * explains what is wrong when the microphone cannot be used (page not on HTTPS, permission denied).
+  * asks for the microphone permission first ("Allow the microphone"), so the browser's prompt never interrupts a
+    recording; checks the permission when the page loads and, when it is blocked, says how to turn it back on
+    (iPhone, Android, in-app browsers such as WeChat, pages not on HTTPS).
 The recording goes back to Python as a data URL (WebM/Opus in Chrome and Android, MP4/AAC in Safari and iOS);
 the ASR decodes either with PyAV.
 """
@@ -50,13 +52,24 @@ CSS = """
 .sv-mic[data-state="off"]{border-color:#d6dbe3;box-shadow:none}
 .sv-mic[data-state="off"] .btn{background:#c4cbd6;cursor:default}
 .sv-mic[data-state="error"]{border-color:#e0a800}
+.sv-mic[data-state="error"] .main{color:#9a6400}
+.sv-mic[data-state="ask"] .btn{background:#12885f}
+.sv-mic[data-state="ask"]{border-color:#12885f;box-shadow:0 4px 18px rgba(18,136,95,.18)}
+.sv-mic[data-state="asking"] .btn{background:#8fd1b5}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(208,59,59,.45)}50%{box-shadow:0 0 0 12px rgba(208,59,59,0)}}
 """
 
-JS = """
+JS = r"""
 const HOLD_MS = 450;
 const MAX_MS = __MAX_MS__;
 const roots = new WeakMap();
+const UA = navigator.userAgent || "";
+// Apps whose built-in browser usually refuses the microphone: WeChat, QQ, Weibo, DingTalk, Feishu, Alipay, Facebook...
+const IN_APP = /MicroMessenger|WeChat|\bQQ\/|Weibo|DingTalk|Lark|Feishu|AlipayClient|FBAN|FBAV|Instagram|\bLine\//i.test(UA);
+const IOS = /iPhone|iPad|iPod/.test(UA) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const ANDROID = /Android/i.test(UA);
+const OPEN_IN_BROWSER = "This app's built-in browser blocks the microphone. Tap ··· at the top right and choose " +
+                        "Open in Browser (在浏览器打开), then use the mic there.";
 
 function pickMime() {
   if (typeof MediaRecorder === "undefined") return "";
@@ -64,6 +77,40 @@ function pickMime() {
     if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) return m;
   }
   return "";
+}
+
+function canRecord() {
+  return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && typeof MediaRecorder !== "undefined";
+}
+
+function noMicHelp() {
+  if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1")
+    return ["The microphone needs a secure page", "Open the https:// address of this page, then tap the mic again."];
+  if (IN_APP) return ["The microphone is blocked here", OPEN_IN_BROWSER];
+  return ["This browser cannot record audio", "Try Safari or Chrome, or use Type instead."];
+}
+
+function deniedHelp() {
+  if (IN_APP) return ["The microphone is blocked here", OPEN_IN_BROWSER];
+  if (IOS && /CriOS|FxiOS|EdgiOS/.test(UA))
+    return ["Microphone access is off", "Open the iPhone Settings app → this browser → turn on Microphone, then reload this page."];
+  if (IOS)
+    return ["Microphone access is off", "Tap aA in the address bar → Website Settings → Microphone → Allow. " +
+            "If it is still off: Settings app → Safari → Microphone → Allow. Then reload this page."];
+  if (ANDROID)
+    return ["Microphone access is off", "Tap the icon left of the address → Permissions → Microphone → Allow, then reload this page."];
+  return ["Microphone access is off", "Click the icon left of the address bar, allow the microphone, then reload this page."];
+}
+
+function errorHelp(e) {
+  const name = (e && e.name) || "Error";
+  if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") return deniedHelp();
+  if (name === "NotFoundError" || name === "DevicesNotFoundError" || name === "OverconstrainedError")
+    return ["No microphone found", "Connect or enable a microphone, or use Type instead."];
+  if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError")
+    return ["The microphone is busy", "Another app (a call, a voice memo) is using it. Close that app and tap again."];
+  if (name === "NoMediaDevices") return noMicHelp();
+  return ["The microphone could not start", "Tap to try again, or use Type instead."];
 }
 
 export default function (component) {
@@ -74,7 +121,7 @@ export default function (component) {
     st = { box, btn: box.querySelector(".btn"), main: box.querySelector(".main"), sub: box.querySelector(".sub"),
            cancel: box.querySelector(".cancel"), rec: null, stream: null, chunks: [], state: "idle",
            startedThisPress: false, downAt: 0, timer: null, t0: 0, stopWhenReady: false, discard: false,
-           disabled: false };
+           disabled: false, perm: window.__svMicGranted ? "granted" : "unknown" };
     roots.set(parentElement, st);
 
     const show = (state, main, sub) => {
@@ -82,32 +129,67 @@ export default function (component) {
       if (main !== undefined) st.main.textContent = main;
       if (sub !== undefined) st.sub.textContent = sub;
     };
-    st.show = show;
-    const idle = () => st.disabled ? show("off", "One moment…", "I'm still answering your last question")
-                                   : show("idle", "Tap to talk", "or press and hold, release to send");
+    const showError = (help, code) => show("error", help[0], help[1] + (code ? ` (${code})` : ""));
+
+    // What the button offers when nothing is happening, given what we know about the microphone permission.
+    const idle = () => {
+      if (st.disabled) return show("off", "One moment…", "I'm still answering your last question");
+      if (!canRecord()) return showError(noMicHelp());
+      if (st.perm === "denied") return showError(deniedHelp());
+      if (st.perm === "granted") return show("idle", "Tap to talk", "or press and hold, release to send");
+      return show("ask", "Allow the microphone",
+                  IN_APP ? "Tap here and choose Allow. If nothing happens: ··· → Open in Browser (在浏览器打开)."
+                         : "Tap here, then choose Allow when your browser asks. You only do this once.");
+    };
     st.idle = idle;
+    const setPerm = (state) => {
+      st.perm = state;
+      if (state === "granted") window.__svMicGranted = true;
+      if (["idle", "ask", "error", "off"].includes(st.state)) idle();
+    };
+
+    // Ask the browser now, before any recording: this is what makes it show its "Allow microphone?" prompt.
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: "microphone" }).then((p) => {
+        setPerm(p.state);                          // "granted" | "denied" | "prompt"
+        p.onchange = () => setPerm(p.state);
+      }).catch(() => {});                          // Safari < 16, Firefox: unknown until the first request
+    }
+
+    const getMic = async () => {
+      if (!canRecord()) throw { name: "NoMediaDevices" };
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      setPerm("granted");
+      return stream;
+    };
+
+    const askPermission = async () => {
+      show("asking", "Waiting for your answer…", "Choose Allow in the browser's prompt.");
+      try {
+        const s = await getMic();
+        s.getTracks().forEach((t) => t.stop());   // only asking: the phone's mic indicator goes off again
+        show("idle", "Microphone ready", "Tap to talk, or press and hold, release to send");
+      } catch (e) {
+        if (e && (e.name === "NotAllowedError" || e.name === "PermissionDeniedError")) st.perm = "denied";
+        showError(errorHelp(e), e && e.name);
+      }
+    };
 
     const release = () => {
       clearInterval(st.timer); st.timer = null;
-      if (st.stream) st.stream.getTracks().forEach((t) => t.stop());   // turns the phone's mic indicator off
+      if (st.stream) st.stream.getTracks().forEach((t) => t.stop());
       st.stream = null; st.rec = null;
     };
 
     const start = async () => {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
-        show("error", "The microphone is not available here",
-             location.protocol === "https:" ? "This browser cannot record audio. Use Type instead."
-                                            : "Open the https:// address of this page to use the mic.");
-        return;
-      }
       show("starting", "Starting the mic…", "");
       st.stopWhenReady = false; st.discard = false; st.chunks = [];
       try {
-        st.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        st.stream = await getMic();
       } catch (e) {
         release();
-        show("error", "Microphone access was blocked",
-             "Allow the microphone for this site in the browser settings, then try again.");
+        if (e && (e.name === "NotAllowedError" || e.name === "PermissionDeniedError")) st.perm = "denied";
+        showError(errorHelp(e), e && e.name);
         return;
       }
       const mime = pickMime();
@@ -145,8 +227,9 @@ export default function (component) {
     st.btn.addEventListener("contextmenu", (e) => e.preventDefault());
     st.btn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      if (st.disabled || st.state === "sending" || st.state === "off") return;
+      if (st.disabled || ["sending", "off", "asking"].includes(st.state)) return;
       if (st.state === "rec" || st.state === "starting") { st.startedThisPress = false; return; }
+      if (st.perm !== "granted") { st.startedThisPress = false; askPermission(); return; }   // first ask, then record
       st.startedThisPress = true; st.downAt = Date.now();
       start();
     });
@@ -165,7 +248,7 @@ export default function (component) {
     st.cancel.addEventListener("click", () => { st.discard = true; stop(); });
   }
   st.disabled = !!(data && data.disabled);
-  if (st.state === "idle" || st.state === "off" || st.state === "sending" || st.state === "error") st.idle();
+  if (["idle", "ask", "off", "sending", "error"].includes(st.state)) st.idle();
 }
 """.replace("__MAX_MS__", str(MAX_SECONDS * 1000))
 

@@ -6,6 +6,31 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · The mic asks for permission first
+
+Pull request [#13](https://github.com/hjjhkr/shopvoice/pull/13).
+
+### Changed
+
+- **The mic asks for permission before it records.**
+  - On a phone, the mic could fail with no permission and no way forward.
+  - The button now checks the microphone permission when the page loads.
+  - While the permission is not granted, the button says **Allow the microphone**. The first tap only brings up the
+    browser's "Allow microphone?" prompt, so the prompt never cuts into a recording. After that, questions record at
+    once.
+- **A blocked mic comes with the steps to fix it.**
+  - Steps are given for iPhone Safari, iPhone Chrome or Firefox, Android and desktop.
+  - In-app browsers such as WeChat usually block the mic, so there the button says to open the page in a real
+    browser (··· → Open in Browser).
+  - Other failures are named, with the browser's error code: no microphone, the mic is busy in another app, or the
+    page is not on HTTPS.
+
+### Tests
+
+94 pass (+10 opt-in live ProofAgent tests).
+
+---
+
 ## 2026-11-30 · Phone-friendly mic
 
 Pull request [#12](https://github.com/hjjhkr/shopvoice/pull/12).
