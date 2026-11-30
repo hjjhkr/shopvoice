@@ -1046,8 +1046,9 @@ def _rule_answer(state: AgentState) -> AnswerDraft:
         spoken = (f"{_short_title(top['title'])} is {_money(top['price'])} in the {PRICE_SNAPSHOT} catalog. The lowest live price I found is "
                   f"{_money(live['price'])}" + (f" at {shop}" if shop else "") + f"{stock}. Sources are on screen.")
     else:
-        found = (f"I found {n} option{'s' if n != 1 else ''}{budget} in the catalog" if n >= want or want == DEFAULT_PICKS
-                 else f"I found only {n} of the {want} options you asked for{budget}")
+        asked = state["intent"].get("num_options")          # only a number the user actually said
+        found = (f"I found only {n} of the {asked} options you asked for{budget}" if asked and n < asked
+                 else f"I found {n} option{'s' if n != 1 else ''}{budget} in the catalog")
         spoken = (f"{found}. My top pick is {_short_title(top['title'])} "
                   f"at {_money(top['price'])}. " + ("The others are on screen with sources. " if n > 1 else "Details and sources are on screen. "))
     points, rec = _rule_comparison(ok[:want]) if state.get("compare") and n >= 2 else ([], "")
