@@ -739,7 +739,7 @@ def retriever_node(state: AgentState) -> dict:
             calls.append({"tool": "rag.search", "args": args, "origin": "relaxation", "count": len(found),
                           "error": out.get("error"), "ms": None, "injection_flagged": 0,
                           "ids": [r["doc_id"] for r in found], "results": _brief("rag.search", found)})
-            relaxations.append(f"No {constraints['brand']} product in the catalog matches the request within the stated "
+            relaxations.append(f"The catalog search found no {constraints['brand']} product that matches the request within the stated "
                                "constraints. Products of other brands are not recommended in its place.")
 
     evidence_rag = strong()
@@ -755,7 +755,7 @@ def retriever_node(state: AgentState) -> dict:
             # "sneakers" for "shoes") and say they are not exact; otherwise this is a no-match.
             evidence_rag = [r for r in evidence_rag if (r.get("similarity") or 0) >= VERY_STRONG_SIM]
             if evidence_rag:
-                relaxations.append(f"No catalog product is named '{head}'; the options shown are the closest by description, not exact matches.")
+                relaxations.append(f"No product in the results is named '{head}'; the options shown are the closest by description, not exact matches.")
                 spoken_notes.append("These are close matches, not exact ones.")
     material = (constraints.get("material") or "").lower().strip()
     if material and is_target_surface(material, f"{constraints.get('product_type') or ''} {state.get('transcript', '')}"):
@@ -767,7 +767,7 @@ def retriever_node(state: AgentState) -> dict:
         if made_of:
             evidence_rag = made_of
         else:
-            relaxations.append(f"None of the catalog matches is listed as {material}; the options shown do NOT meet "
+            relaxations.append(f"None of the matches found is listed as {material}; the options shown do NOT meet "
                                f"the '{material}' requirement.")
             spoken_notes.append(f"None of them is listed as {material}.")
 
@@ -788,18 +788,18 @@ def retriever_node(state: AgentState) -> dict:
     floor = constraints.get("min_rating")
     if floor is not None and evidence_rag:
         require([r for r in evidence_rag if r.get("rating") is not None and r["rating"] >= floor],
-                f"No catalog match is rated {floor:g} stars or higher. Lower-rated products are not recommended in their "
+                f"The search found no match rated {floor:g} stars or higher. Lower-rated products are not recommended in their "
                 "place; the closest are listed as non-matches.",
                 f"Nothing is rated {floor:g} stars or higher. Should I lower the rating bar?")
     line = line_terms(constraints.get("product_type") or "", constraints.get("brand"))
     if line and evidence_rag:
         require([r for r in evidence_rag if has_line(r, line)],
-                f"No catalog product belongs to the {' '.join(line)} line. Products of other lines are not recommended in "
+                f"The search found no product from the {' '.join(line)} line. Products of other lines are not recommended in "
                 "its place; the closest are listed as non-matches.",
                 f"I found nothing from the {' '.join(line)} line.")
     if wants_no_scent(constraints, state.get("transcript") or "") and evidence_rag:
         require([r for r in evidence_rag if not is_scented(r)],
-                "None of the catalog matches is listed as fragrance-free. Scented products are not recommended in their "
+                "None of the matches found is listed as fragrance-free. Scented products are not recommended in their "
                 "place; the closest are listed as non-matches.",
                 "None of them is listed as fragrance-free.")
     evidence_rag = evidence_rag[:max(6, want + 1)]

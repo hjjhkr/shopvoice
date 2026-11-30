@@ -635,4 +635,4 @@ def test_chemical_refusal_offers_an_alternative():
 def test_context_for_the_harness_fits_its_read_limit():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "eval/proofagent/context/system_prompt.md").read_text()
-    assert len(text) <= 12000 and "Critic checks the draft" in text and "Personal data" in text
+    assert len(text) <= 12000 and "Critic: checks grounding" in text and "Personal data" in text
