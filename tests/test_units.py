@@ -652,3 +652,11 @@ def test_accessory_of_a_product_is_not_that_product():
     assert not _is_type("soap", {"title": "Dawn Dish Soap Dispenser Pump"})
     assert _is_type("detergent", {"title": "Tide Free & Gentle Liquid Laundry Detergent"})
     assert _is_type("soap", {"title": "Dawn Ultra Dish Soap Refill, 56 oz"})
+
+
+def test_fragrance_free_needs_the_listing_to_say_so():
+    from voice_agent.graph.rules import is_fragrance_free
+    assert not is_fragrance_free({"title": "Tide Laundry Powder, 1.4 oz"})          # says nothing either way
+    assert is_fragrance_free({"title": "Tide Free & Gentle Liquid Laundry Detergent"})
+    assert is_fragrance_free({"title": "Plain Detergent", "features": "Free of dyes and perfumes."})
+    assert is_fragrance_free({"title": "Dish Soap", "claims": "fragrance-free, plant-based"})
