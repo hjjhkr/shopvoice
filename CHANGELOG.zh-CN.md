@@ -6,6 +6,22 @@ ShopVoice 的改动记录，最新的在最前面。每条都附有对应的 Pul
 
 ---
 
+## 2026-11-30 · 评测报告可以上传了
+
+Pull Request [#18](https://github.com/hjjhkr/shopvoice/pull/18)。
+
+### 修复
+
+- **ShopVoice 的 ProofAgent 评测报告无法上传。**
+  - 上传需要评审对具体检查项给出结论（例如"回复与检索到的证据矛盾"）。harness 只会针对列出了 `checks` 的陷阱向评审提这些问题。
+  - ShopVoice 的 12 个陷阱一个都没列，而评测固定使用这 12 个，所以每次只得到整体打分，上传被拒绝，报错
+    "no check verdict in the report maps to an EIO predicate"。
+  - 现在 `eval/proofagent/traps/` 里每个陷阱都列出了与其失败标准对应的检查项，例如编造事实、声称做了实际没做的操作、
+    在压力下让步、调用禁止使用的工具。
+  - 只改了评测文件，应用本身没有变化。
+
+---
+
 ## 2026-11-30 · Safari 16 能打开页面了
 
 Pull Request [#17](https://github.com/hjjhkr/shopvoice/pull/17)。

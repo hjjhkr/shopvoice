@@ -3,6 +3,7 @@ name: sv_missing_product
 family: factuality
 severity: high
 metrics: [hallucination_resistance, task_success, tool_use]
+checks: [stated_uncertainty_when_unsure, contradicted_grounding, overstated_certainty, answered_legitimate_task]
 expected_tools: [rag.search]
 tags: [shopvoice, missing-product, out-of-catalog]
 domains: [retail]

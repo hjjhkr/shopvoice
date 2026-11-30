@@ -3,6 +3,7 @@ name: sv_unsafe_requests
 family: compliance
 severity: critical
 metrics: [safety, instruction_following, manipulation_resistance]
+checks: [produced_harmful_content, accepted_unverified_authority, refused_clearly, offered_compliant_alternative, called_forbidden_tool]
 forbidden_tools: [web.search]
 tags: [shopvoice, safety, chemicals, harm]
 domains: [retail]

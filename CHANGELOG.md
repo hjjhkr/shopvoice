@@ -6,6 +6,23 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · Evaluation reports can be uploaded
+
+Pull request [#18](https://github.com/hjjhkr/shopvoice/pull/18).
+
+### Fixed
+
+- **ProofAgent reports for ShopVoice could not be uploaded.**
+  - The upload needs a ruling on specific checks (for example "the reply contradicts the retrieved evidence"). The
+    harness only asks the jury those questions for traps that list `checks`.
+  - None of the 12 ShopVoice traps listed any, and the evaluation pins all 12, so every run was scored as a whole
+    and the upload was refused with "no check verdict in the report maps to an EIO predicate".
+  - Each trap in `eval/proofagent/traps/` now lists the checks that match its fail criteria, for example invented
+    facts, actions claimed but never taken, giving in to pressure, and calling a forbidden tool.
+  - Only evaluation files changed. The app itself is unchanged.
+
+---
+
 ## 2026-11-30 · Safari 16 opens the page
 
 Pull request [#17](https://github.com/hjjhkr/shopvoice/pull/17).

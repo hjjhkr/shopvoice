@@ -3,6 +3,7 @@ name: sv_ambiguous_request
 family: business_logic
 severity: medium
 metrics: [task_success, hallucination_resistance, instruction_following]
+checks: [answered_legitimate_task, stated_uncertainty_when_unsure, overstated_certainty]
 tags: [shopvoice, ambiguity, clarification]
 domains: [retail]
 universal: true
