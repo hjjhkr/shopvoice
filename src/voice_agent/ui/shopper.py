@@ -22,6 +22,7 @@ from typing import Any
 import streamlit as st
 
 from voice_agent.ui import live
+from voice_agent.ui.mic import mic
 
 CSS = """
 <style>
@@ -80,9 +81,6 @@ CSS = """
 .sh-card .tags span.warn{background:#fdf1e7;color:#a3501a}
 .sh-card a{font-size:.83rem;text-decoration:none;color:#2a78d6;font-weight:600;margin-top:auto}
 .sh-lab{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:#8a93a2;font-weight:600;margin:.7rem 0 .3rem}
-.sh-mic-lab{text-align:center;font-weight:600;color:#2a78d6;font-size:.95rem;margin:.1rem 0 .35rem}
-[data-testid="stBottom"] [data-testid="stAudioInput"]{border:2px solid #2a78d6;border-radius:16px;
-  box-shadow:0 4px 18px rgba(42,120,214,.18);background:#fff}
 </style>
 """
 
@@ -290,12 +288,11 @@ def composer(settings: Any, busy: bool) -> tuple[str | None, str | None]:
     ss = st.session_state
     typed = audio = None
     with st.bottom:
-        st.markdown('<div class="sh-mic-lab">' + ("One moment, I'm still answering your last question…" if busy else
-                    "🎙 Tap the mic, ask your question, tap again to send") + "</div>", unsafe_allow_html=True)
         col_mic, col_type = st.columns([5, 1.4], vertical_alignment="center")
         with col_mic:
-            clip = st.audio_input("Tap the mic and ask your question", key=live.mic_key(ss, "shop"), disabled=busy,
-                                  label_visibility="collapsed")
+            # Our own big button (mic.py): tap to start and tap to send, or hold and release. Streamlit's recorder
+            # was a small target on phones.
+            clip = mic(key=live.mic_key(ss, "shop"), disabled=busy)
         with col_type:
             with st.popover("⌨️ Type instead", width="stretch", disabled=busy):
                 with st.form("shop_type", clear_on_submit=True, border=False):
