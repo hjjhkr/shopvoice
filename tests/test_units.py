@@ -636,3 +636,11 @@ def test_context_for_the_harness_fits_its_read_limit():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "eval/proofagent/context/system_prompt.md").read_text()
     assert len(text) <= 12000 and "Critic: checks grounding" in text and "Personal data" in text
+
+
+def test_brand_boast_does_not_make_a_softener_a_detergent():
+    import re
+    from voice_agent.graph.nodes import _type_text
+    softener = {"title": "all Liquid Fabric Softener for Sensitive Skin, from the #1 detergent brand recommended by dermatologists"}
+    assert not re.search(r"\bdetergent\b", _type_text(softener), re.I)
+    assert re.search(r"\bdetergent\b", _type_text({"title": "Tide Free & Gentle Liquid Laundry Detergent"}), re.I)

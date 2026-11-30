@@ -575,6 +575,14 @@ def _name_coverage(name: str, title: str) -> float:
     return len(words & set(re.findall(r"[a-z0-9]+", title.lower()))) / len(words)
 
 
+_BRAND_BOAST = re.compile(r"\b(?:from|by|made by)\s+(?:the\s+)?(?:#\s?1|no\.?\s?1|number one|leading|top)?[\w\s'&-]{0,40}?\bbrand\b", re.I)
+
+
+def _type_text(r: dict) -> str:
+    """Title and category without boasts such as "from the #1 detergent brand", which name another product type."""
+    return _BRAND_BOAST.sub(" ", f"{r['title']} {r.get('category') or ''}")
+
+
 def _is_named(name: str, title: str) -> bool:
     """A catalog title is the named product: most of the name's words, including its first distinctive word (usually
     the brand). "Palmolive dish soap" is not covered by a Dawn dish soap just because both say "dish soap"."""
@@ -724,6 +732,7 @@ def retriever_node(state: AgentState) -> dict:
             run("rag.search", {"query": simple}, "retry-simpler-query")
 
     other_brand: list[dict] = []
+    brand_note = ""
     if not strong() and constraints.get("brand"):
         # Brand filter matched nothing: look at what else exists under the same name, and say so.
         name = constraints.get("product_type") or intent["search_query"]
@@ -739,15 +748,16 @@ def retriever_node(state: AgentState) -> dict:
             calls.append({"tool": "rag.search", "args": args, "origin": "relaxation", "count": len(found),
                           "error": out.get("error"), "ms": None, "injection_flagged": 0,
                           "ids": [r["doc_id"] for r in found], "results": _brief("rag.search", found)})
-            relaxations.append(f"The catalog search found no {constraints['brand']} product that matches the request within the stated "
-                               "constraints. Products of other brands are not recommended in its place.")
+            brand_note = (f"The catalog search found no {constraints['brand']} product that matches the request within the "
+                          "stated constraints. Products of other brands are not recommended in its place.")
+            relaxations.append(brand_note)
 
     evidence_rag = strong()
 
     # --- 3b. verify the product type and the material against the retrieved text (not just similarity)
     head = _head_noun(constraints.get("product_type") or intent["search_query"])
     if head and evidence_rag:
-        same_type = [r for r in evidence_rag if re.search(rf"\b{re.escape(head)}(s|es)?\b", f"{r['title']} {r.get('category') or ''}", re.I)]
+        same_type = [r for r in evidence_rag if re.search(rf"\b{re.escape(head)}(s|es)?\b", _type_text(r), re.I)]
         if same_type:      # e.g. drop a "glass cleaner wipe" returned for "glass cleaner spray"
             evidence_rag = same_type
         else:
@@ -832,6 +842,8 @@ def retriever_node(state: AgentState) -> dict:
             evidence_rag.append(hit)
     for r in evidence_rag:
         r["named"] = any(_is_named(n, r["title"]) for n in names)
+    if brand_note and any(constraints["brand"].lower() in f"{r.get('brand') or ''} {r['title']}".lower() for r in evidence_rag):
+        relaxations.remove(brand_note)      # a later lookup found that brand after all: the note would contradict the picks
     evidence_rag.sort(key=lambda r: not r["named"])
     near_misses = [] if evidence_rag else (other_brand or rejected or [r for r in rag.values()])[:3]
 
@@ -1010,8 +1022,8 @@ def _rule_answer(state: AgentState) -> AnswerDraft:
         spoken = (f"{_short_title(top['title'])} is {_money(top['price'])} in the {PRICE_SNAPSHOT} catalog"
                   + (f" and {_money(live)} live" if live is not None else "")
                   + f", which is above your {_money(c['max_price'])} budget. "
-                  + (f"{n - 1} option{'s' if n - 1 != 1 else ''} within budget {'are' if n - 1 != 1 else 'is'} on screen."
-                     if n > 1 else "Details and sources are on screen."))
+                  + (f"{k} option{'s' if k != 1 else ''} within budget {'are' if k != 1 else 'is'} on screen."
+                     if (k := sum(1 for e in ok[1:want] if not e.get("budget_note"))) else "Details and sources are on screen."))
     elif (top.get("live") or {}).get("price") is not None and (top.get("named") or state["intent"]["task"] == "price_availability_check"):
         live = top["live"]                # a price lookup: say both prices, the live one with its shop
         shop = re.sub(r"^https?://(www\.)?|/.*$", "", live.get("url") or "")
