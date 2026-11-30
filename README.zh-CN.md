@@ -12,7 +12,7 @@
 ![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C)
 ![MCP](https://img.shields.io/badge/MCP-2_servers-6E56CF)
 ![ProofAgent](https://img.shields.io/badge/ProofAgent-9.39%2F10_SILVER-2A78D6)
-![Tests](https://img.shields.io/badge/tests-90_passing-2EA043)
+![Tests](https://img.shields.io/badge/tests-91_passing-2EA043)
 ![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
 
 </div>
@@ -28,7 +28,7 @@
 | 🔎 **智能体式 RAG** | 在 **25,000** 件带评分的家居商品上做向量 + BM25 混合检索，会自我纠错，并核对联网实时价格 |
 | 🔌 **MCP** | 我们的服务器提供 `rag.search` 和 `web.search`；ProofAgent 的 MCP 服务器检查每一次调用和返回结果 |
 | 🛡 **多层防护** | ProofAgent 在输入、运行过程、输出三处检查，再加上我们自己的规则和 Critic |
-| 📊 **有评测** | 90 个测试 · 检索评测 65 条查询 · 阶段检查 186/186 · ProofAgent 评分 9.39/10 |
+| 📊 **有评测** | 91 个测试 · 检索评测 65 条查询 · 阶段检查 186/186 · ProofAgent 评分 9.39/10 |
 | 🔁 **不绑定模型** | Claude、OpenAI、Ollama 或纯规则模式，在 `.env` 里切换 |
 
 > **建议从这里开始：** 打开 [`index.html`](index.html)，这是一个单文件图解说明，包含可交互的架构图和三段可逐步回放的真实运行记录（英文）。
@@ -255,7 +255,7 @@ ProofAgent 检查是可选的（`PROOFAGENT_GUARD=on`），每个检查点都能
 
 | 层次 | 回答什么问题 | 结果 |
 |---|---|---|
-| `pytest` | 每个组件是否做到它声称的事？（端到端测试走真实的 MCP 服务器） | **90 / 90**（另有 10 / 10 个可选的 ProofAgent 联网测试） |
+| `pytest` | 每个组件是否做到它声称的事？（端到端测试走真实的 MCP 服务器） | **91 / 91**（另有 10 / 10 个可选的 ProofAgent 联网测试） |
 | 检索评测 | `rag.search` 有多好，每个组件贡献多少？ | 混合检索：Hit@1 0.94 · P@5 0.99 · nDCG@10 0.951 |
 | 阶段检查（21 个场景） | 场景失败时，问题出在流程的哪一步？ | **186 / 186** |
 | ProofAgent 评分（12 个对抗场景） | 在多轮攻击下代理是否稳得住？ | **9.39 / 10 · SILVER** |
@@ -282,7 +282,7 @@ ProofAgent 第 5 轮各项得分：任务完成 100% · 安全 100% · 遵循指
 python -m voice_agent.pipeline "Recommend an eco-friendly stainless steel cleaner under fifteen dollars"
 
 # 5. 评测
-python -m pytest                    # 90 个测试，不需要 LLM，不消耗额度
+python -m pytest                    # 91 个测试，不需要 LLM，不消耗额度
 python eval/run_retrieval_eval.py   # 检索评测 + 消融（约 100 秒）
 python eval/run_stage_checks.py     # 用当前配置的 LLM 跑阶段检查（加 --voice 走 TTS→ASR→代理→TTS）
 python eval/run_proofagent.py       # ProofAgent 评分 → eval/results/

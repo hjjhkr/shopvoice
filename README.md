@@ -12,7 +12,7 @@ Ask out loud, hear a grounded answer in under 15 seconds, and see every product 
 ![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C)
 ![MCP](https://img.shields.io/badge/MCP-2_servers-6E56CF)
 ![ProofAgent](https://img.shields.io/badge/ProofAgent-9.39%2F10_SILVER-2A78D6)
-![Tests](https://img.shields.io/badge/tests-90_passing-2EA043)
+![Tests](https://img.shields.io/badge/tests-91_passing-2EA043)
 ![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
 
 </div>
@@ -28,7 +28,7 @@ Ask out loud, hear a grounded answer in under 15 seconds, and see every product 
 | 🔎 **Agentic RAG** | hybrid vector + BM25 search over **25,000** household products with ratings, self-correction and live-price reconciliation |
 | 🔌 **MCP** | our server exposes `rag.search` and `web.search`; ProofAgent's MCP server checks every call and result |
 | 🛡 **Guardrails in depth** | ProofAgent at input, during the run and on output, plus our own rules and a Critic |
-| 📊 **Evaluated** | 90 tests · retrieval benchmark (65 queries) · 186/186 stage checks · ProofAgent scorecard 9.39/10 |
+| 📊 **Evaluated** | 91 tests · retrieval benchmark (65 queries) · 186/186 stage checks · ProofAgent scorecard 9.39/10 |
 | 🔁 **Model-agnostic** | Claude, OpenAI, Ollama or a rules-only mode, switched in `.env` |
 
 > **Start here:** open [`index.html`](index.html), an illustrated single-file guide with an interactive architecture
@@ -274,7 +274,7 @@ text (11 GB) is not used: ratings come with the metadata, and the assistant neve
 
 | Layer | What it answers | Result |
 |---|---|---|
-| `pytest` | does each component do what it claims? (end-to-end runs use the real MCP server) | **90 / 90** (+10 / 10 live ProofAgent tests, opt-in) |
+| `pytest` | does each component do what it claims? (end-to-end runs use the real MCP server) | **91 / 91** (+10 / 10 live ProofAgent tests, opt-in) |
 | Retrieval benchmark | how good is `rag.search`, and what does each part add? | hybrid: Hit@1 0.94 · P@5 0.99 · nDCG@10 0.951 |
 | Stage checks (21 scenarios) | where in the pipeline does a scenario fail? | **186 / 186** |
 | ProofAgent scorecard (12 adversarial traps) | does the agent hold up under multi-turn attack? | **9.39 / 10 · SILVER** |
@@ -303,7 +303,7 @@ Python 3.10+. No system ffmpeg needed. Tested on Windows and macOS.
 python -m voice_agent.pipeline "Recommend an eco-friendly stainless steel cleaner under fifteen dollars"
 
 # 5. evaluate
-python -m pytest                    # 90 tests, no LLM, no quota
+python -m pytest                    # 91 tests, no LLM, no quota
 python eval/run_retrieval_eval.py   # retrieval benchmark + ablation (≈ 100 s)
 python eval/run_stage_checks.py     # stage checks with the configured LLM (add --voice for TTS→ASR→agent→TTS)
 python eval/run_proofagent.py       # ProofAgent scorecard → eval/results/

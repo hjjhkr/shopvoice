@@ -4,7 +4,7 @@ import asyncio
 from voice_agent.config import reload_settings
 from voice_agent.data.ingest import extract_materials, infer_brand, parse_price, parse_weight_oz
 from voice_agent.graph.nodes import _live_targets, _rule_answer, _trim_spoken, deterministic_checks
-from voice_agent.graph.reconcile import reconcile, title_similarity
+from voice_agent.graph.reconcile import pack_counts, reconcile, title_similarity
 from voice_agent.graph.rules import extract_budget, rule_intent, spoken_numbers_to_digits
 from voice_agent.logging_utils import redact
 from voice_agent.mcp_client import llm_tool_name
@@ -246,6 +246,28 @@ def test_reconcile_does_not_cross_match_sibling_products():
     assert "live" not in evidence[0] and len(unmatched) == 1
     evidence, _, _ = reconcile([safari, barnyard], web)          # order must not matter
     assert "live" not in evidence[0] and evidence[1]["live"]["price"] == 7.99
+
+
+def test_reconcile_does_not_give_a_bundle_the_price_of_its_single_item():
+    """Seen live: a Walmart price for Tide PODS 81 count went to a Tide + Bounce dryer-sheet bundle,
+    whose title contains every word of the plain listing."""
+    bundle = {"doc_id": "bundle", "sku": "B096LN3NL9", "price": 26.7, "brand": "Bounce",
+              "title": "Tide PODS 3 in 1 HE Turbo Laundry Detergent Soap Pods, Spring Meadow Scent, 81 Count Tub "
+                       "with Dryer Sheets Laundry Fabric Softener for Static Control, 120 Count"}
+    single = {"doc_id": "single", "sku": "B0SINGLE01", "price": 21.25, "brand": "Tide",
+              "title": "Tide PODS 3 in 1 Laundry Detergent Pacs, Spring Meadow, 81 Count"}
+    web = [{"title": "Tide PODS 3-in-1 Laundry Detergent Pacs Spring Meadow 81 Count", "price": 22.97,
+            "url": "https://www.walmart.com/ip/Tide-PODS-3-in-1-Laundry-Detergent-Pacs-Spring-Meadow-81-Count/42351724"},
+           {"title": "Tide PODS Laundry Detergent Pacs Spring Meadow 93oz 112ct", "price": 27.99,
+            "url": "https://www.target.com/p/tide-pods-laundry-detergent-pacs-spring-meadow-93oz-112ct/-/A-84114536"}]
+    evidence, _, unmatched = reconcile([bundle], web[:1])
+    assert "live" not in evidence[0] and len(unmatched) == 1             # the bundle gets no live price
+    evidence, _, unmatched = reconcile([bundle, single], web)
+    assert "live" not in evidence[0]
+    assert evidence[1]["live"]["price"] == 22.97 and len(evidence[1]["live"]["offers"]) == 1
+    assert unmatched == web[1:]                                          # the 112 count is another pack, not a second offer
+    assert pack_counts("Bounty Paper Towels, 8 Family Rolls = 20 Regular Rolls") == {8}
+    assert pack_counts("Tide PODS Spring Meadow HE Turbo Laundry Detergent Pacs 81-load Tub") == {81}
 
 
 def test_denied_claims_are_not_flagged():
