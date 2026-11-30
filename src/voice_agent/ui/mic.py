@@ -95,11 +95,16 @@ function noMicHelp() {
 
 function deniedHelp() {
   if (IN_APP) return ["The microphone is blocked here", OPEN_IN_BROWSER];
-  if (IOS && /CriOS|FxiOS|EdgiOS/.test(UA))
-    return ["Microphone access is off", "Open the iPhone Settings app → this browser → turn on Microphone, then reload this page."];
+  // On iPhone, Chrome, Firefox and Edge get the mic only if iOS allows that APP to use it. When iOS says no, the
+  // browser refuses at once, with no prompt, while the site's own permission still reads "prompt".
+  const iosApp = /CriOS/.test(UA) ? "Chrome" : /FxiOS/.test(UA) ? "Firefox" : /EdgiOS/.test(UA) ? "Edge" : "";
+  if (IOS && iosApp)
+    return [`Your iPhone blocks the microphone for ${iosApp}`,
+            `Open the Settings app → Apps → ${iosApp} → turn on Microphone, then reload this page. ` +
+            "Or open this page in Safari."];
   if (IOS)
     return ["Microphone access is off", "Tap aA in the address bar → Website Settings → Microphone → Allow. " +
-            "If it is still off: Settings app → Safari → Microphone → Allow. Then reload this page."];
+            "If it is still off: Settings app → Apps → Safari → Microphone → Allow. Then reload this page."];
   if (ANDROID)
     return ["Microphone access is off", "Tap the icon left of the address → Permissions → Microphone → Allow, then reload this page."];
   return ["Microphone access is off", "Click the icon left of the address bar, allow the microphone, then reload this page."];
@@ -178,6 +183,7 @@ export default function (component) {
 
     const askPermission = async () => {
       show("asking", "Waiting for your answer…", "Choose Allow in the browser's prompt.");
+      const asked = Date.now();
       try {
         const s = await getMic();
         s.getTracks().forEach((t) => t.stop());   // only asking: the phone's mic indicator goes off again
@@ -185,7 +191,8 @@ export default function (component) {
         report("ask granted");
       } catch (e) {
         showError(errorHelp(e), e && e.name);
-        report("ask failed", { error: (e && e.name) || String(e), message: (e && e.message) || "" });
+        report("ask failed", { error: (e && e.name) || String(e), message: (e && e.message) || "",
+                               ms: Date.now() - asked });   // well under 1 s: refused without showing a prompt
       }
     };
 
