@@ -443,3 +443,17 @@ def test_rag_search_does_not_block_the_mcp_event_loop():
     from voice_agent.mcp_server import server
 
     assert inspect.iscoroutinefunction(server.rag_search)
+
+
+def test_mic_recording_is_decoded_with_the_right_file_type():
+    import base64
+
+    from voice_agent.ui.mic import parse_data_url
+
+    raw = b"\x1aE\xdf\xa3 webm bytes"
+    clip = parse_data_url("data:audio/webm;codecs=opus;base64," + base64.b64encode(raw).decode())
+    assert clip.getvalue() == raw and clip.mime == "audio/webm" and clip.name.endswith(".webm")
+    ios = parse_data_url("data:audio/mp4;base64," + base64.b64encode(b"m4a").decode())       # Safari / iPhone
+    assert ios.suffix == ".m4a"
+    for bad in (None, "", "hello", "data:audio/webm;base64,", "data:audio/webm;base64,***"):
+        assert parse_data_url(bad) is None

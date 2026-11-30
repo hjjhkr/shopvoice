@@ -20,7 +20,8 @@ Every minute the server runs this (the script lives on the server, not in this r
 
 1. **Fetch** `origin/main`. Nothing new: stop.
 2. **Hold** (deploy nothing, alert the owner) when any of these is true:
-   - a new commit's message, or a merged pull request's title, contains `[deploy:manual]`;
+   - a new commit's subject, or a merged pull request's title, **starts with** `[deploy:manual]` (a mention anywhere
+     else does not count);
    - `main` was rewritten (the live commit is no longer in its history: force push, rebase, reset);
    - this exact commit already failed (it waits for the next commit).
 3. **Fast-forward** the server's checkout. If `pyproject.toml` changed: `uv pip install -e ".[eval,dev]"` into the
