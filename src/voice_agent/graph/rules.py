@@ -126,6 +126,69 @@ def is_scented(product: dict) -> bool:
     return bool(_SCENT_NAMES.search(text))
 
 
+# --- how many options the user asked for: "show me six", "top 5", "compare these four", "give me 6 options".
+_NUM = r"(\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)"
+_NUM_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_NOT_A_COUNT = (r"(?:packs?|count|ct|oz|ounces?|fl|lbs?|pounds?|rolls?|loads?|pods?|sheets?|bottles?|gallons?|liters?|ml|"
+                r"dollars?|bucks|stars?|cents?|inch(?:es)?|feet|ft|years?|months?|weeks?|days?|pieces?|percent|of)")
+_COUNT_PATTERNS = [
+    re.compile(rf"\btop\s+{_NUM}\b", re.I),
+    re.compile(rf"\b{_NUM}\s+(?:more\s+|different\s+|other\s+|good\s+|great\s+|best\s+|cheap(?:er)?\s+)?"
+               r"(?:options|choices|picks|products|items|alternatives|suggestions|recommendations|brands|ones)\b", re.I),
+    re.compile(rf"\bcompare\s+(?:these\s+|those\s+|the\s+|all\s+)?(?:top\s+)?{_NUM}\b", re.I),
+    re.compile(rf"\b(?:show|give|list|find|get|suggest|recommend|want|need|see)\s+(?:me\s+|us\s+)?(?:the\s+)?(?:best\s+)?"
+               rf"{_NUM}\s+(?!{_NOT_A_COUNT}\b)[a-z][a-z-]+", re.I),
+    re.compile(r"(\d{1,2})\s*(?:个|款|种)"),
+]
+
+
+def extract_count(text: str) -> int | None:
+    """The number of options the user asked to see, or None. Quantities ("a 2 pack", "under 15 dollars") are not counts."""
+    for pat in _COUNT_PATTERNS:
+        m = pat.search(text or "")
+        if m:
+            raw = m.group(1).lower()
+            n = int(raw) if raw.isdigit() else _NUM_WORDS.get(raw)
+            if n and 1 <= n <= 20:
+                return n
+    return None
+
+
+def is_comparison(task: str | None, transcript: str) -> bool:
+    return task == "product_comparison" or bool(_COMPARE.search(transcript or ""))
+
+
+# --- web reviews used as supporting evidence in comparisons. A snippet is kept only when it reads as an opinion about
+# this product, and never from the brand's own site (that is marketing, not a review).
+# Markers of someone's experience or a rating, not of product copy ("tough on stains", "made for sensitive skin").
+_OPINION = re.compile(r"\b(?:reviews?|reviewed|reviewers?|tested|testing|tried|recommends?|recommended|impressed|impression|"
+                      r"disappoint(?:ed|ing)|complain(?:ts?|ed)?|pros|cons|out of (?:5|five)|stars?|rated|verdict|"
+                      r"customers|guests|buyers|users|shoppers|(?:i|we)\s+(?:love|loved|like|liked|use|used|bought|switched|"
+                      r"tried|found|noticed|appreciated?)|my (?:kids|family|clothes|skin|dishes)|our (?:tests?|testing|clothes)|"
+                      r"does (?:its|the) job|c[ao]me out (?:clean|looking|fresh|bright))\b", re.I)
+
+
+def review_excerpt(snippet: str, limit: int = 280) -> str:
+    """The sentences of a snippet that carry the opinion, not the ingredient list or menu text around them."""
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+|\n+", snippet or "") if p.strip()]
+    keep = [p for p in parts if _OPINION.search(p)] or parts
+    return re.sub(r"\s+", " ", " ".join(keep)).strip()[:limit]
+
+
+def review_snippet_ok(snippet: str, product_title: str, url: str, brand: str | None = None, page_title: str = "") -> bool:
+    snippet = snippet or ""
+    if len(snippet) < 60 or len(_OPINION.findall(snippet)) < 2:
+        return False
+    domain = re.sub(r"^https?://(www\.)?|/.*$", "", url or "").lower()
+    brand_key = re.sub(r"[^a-z0-9]", "", (brand or "").lower())
+    if brand_key and len(brand_key) > 2 and brand_key in domain.replace("-", "").replace(".", ""):
+        return False
+    words = {w for w in re.findall(r"[a-z0-9]+", product_title.lower()) if len(w) > 3}
+    seen = set(re.findall(r"[a-z0-9]+", f"{page_title} {snippet}".lower()))
+    brand_words = {w for w in re.findall(r"[a-z0-9]+", (brand or "").lower()) if len(w) > 2}
+    return (bool(brand_words) and brand_words <= seen) or len(words & seen) >= 3
+
+
 _AGE = re.compile(r"\b(?:for (?:an? |my )?)?(\d{1,2})[- ]?(?:year|yr)s?[- ]?olds?\b", re.I)
 _BRAND = re.compile(r"\b(?:by|from|made by|brand)\s+([A-Z][\w&'\-]+(?:\s+[A-Z][\w&'\-]+)?)")
 _FILLER = re.compile(

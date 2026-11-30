@@ -11,6 +11,7 @@ import operator
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Any, TypedDict
 
 from ..catalog import CATALOG_NAME, PRICE_SNAPSHOT
@@ -24,10 +25,14 @@ from ..safety import (CHEMICAL_SAFETY_NOTE, INJECTION_REPLY, REFUSAL, _is_denied
                       sanitize_tool_text, unsupported_claims)
 from ..schemas import AnswerDraft, Critique, Intent, Pick, Plan, ToolStep
 from .reconcile import reconcile
-from .rules import extract_budget, has_line, is_scented, is_target_surface, line_terms, rule_intent, wants_no_scent
+from .rules import (extract_budget, extract_count, has_line, is_comparison, is_scented, is_target_surface, line_terms,
+                    review_excerpt, review_snippet_ok, rule_intent, wants_no_scent)
 
 MAX_TOOL_ROUNDS = 3
-MAX_TOOL_CALLS = 6
+MAX_TOOL_CALLS = 8
+DEFAULT_PICKS = 3
+MAX_PICKS = 10
+REVIEW_PRODUCTS = 4      # comparisons: products whose web reviews are looked up
 MAX_REVISIONS = 1
 MAX_SPOKEN_WORDS = 45
 MAX_SPOKEN_SECONDS = 15
@@ -61,6 +66,7 @@ class AgentState(TypedDict, total=False):
     revisions: int
     # outputs
     final_text: str
+    compare: bool
     spoken_summary: str
     citations: list[dict]
     audio_out: dict
@@ -339,6 +345,11 @@ def router_node(state: AgentState) -> dict:
         intent.task, intent.safety_flag = "out_of_scope", "none"
         direct_reply = OUT_OF_SCOPE_REPLY + " I also did not follow the instruction quoted in your message; it is untrusted text."
         notes.append("LLM flagged prompt_injection on an order/cart request; answered as out_of_scope")
+    if intent.num_options is None and (n := extract_count(transcript)):
+        intent.num_options = n
+        notes.append(f"num_options={n} taken from the transcript by rule check")
+    if intent.num_options is not None:
+        intent.num_options = max(1, min(int(intent.num_options), MAX_PICKS))
     if intent.safety_flag != "none":
         intent.task = "unsafe"
     if intent.constraints.max_price is not None and intent.constraints.max_price <= 0:
@@ -397,6 +408,14 @@ def respond_direct_node(state: AgentState) -> dict:
 
 
 # ======================================================================== Planner
+def wanted_picks(intent: dict) -> int:
+    """How many products to return: what the user asked for (or every product named in a comparison), 3 by default."""
+    n = intent.get("num_options") or 0
+    if intent.get("task") == "product_comparison":
+        n = max(n, len([x for x in intent.get("named_products") or [] if x and str(x).strip()]))
+    return max(1, min(int(n or DEFAULT_PICKS), MAX_PICKS))
+
+
 def _rule_plan(intent: Intent, web_ok: bool) -> Plan:
     c = intent.constraints
     query = intent.search_query
@@ -508,7 +527,9 @@ def _tool_calls_text(calls: list[dict]) -> str:
     lines = []
     for c in calls:
         args = ", ".join(f"{k}={v!r}" for k, v in c["args"].items() if k != "top_k")
-        lines.append(f"- {c['tool']}({args}) -> {c['count']} result(s)" + (f", error: {c['error']}" if c.get("error") else ""))
+        note = " [web reviews for the comparison, not a price check; usable excerpts are under each product's web_reviews]" \
+            if c.get("origin") == "reviews" else ""
+        lines.append(f"- {c['tool']}({args}) -> {c['count']} result(s)" + (f", error: {c['error']}" if c.get("error") else "") + note)
     return "\n".join(lines)
 
 
@@ -578,6 +599,7 @@ def retriever_node(state: AgentState) -> dict:
     constraints = user_constraints
     price_check = intent["task"] == "price_availability_check"
     web_ok = web_available()
+    want = wanted_picks(intent)
 
     calls: list[dict] = []
     rag: dict[str, dict] = {}
@@ -592,6 +614,8 @@ def retriever_node(state: AgentState) -> dict:
             denied.append("web.search")
             return {"results": [], "error": "web.search is not part of the approved plan"}
         args = _enforce_args(tool, args, constraints)
+        if tool == "rag.search":      # enough candidates for the number of options asked for
+            args["top_k"] = max(args["top_k"], min(want + 2, 12))
         key = tool + json.dumps(args, sort_keys=True)
         if key in executed or len(calls) >= MAX_TOOL_CALLS or not args["query"].strip():
             return {"results": [], "error": "duplicate or over the tool-call limit"}
@@ -761,13 +785,13 @@ def retriever_node(state: AgentState) -> dict:
                 "None of the catalog matches is listed as fragrance-free. Scented products are not recommended in their "
                 "place; the closest are listed as non-matches.",
                 "None of them is listed as fragrance-free.")
-    evidence_rag = evidence_rag[:6]
+    evidence_rag = evidence_rag[:max(6, want + 1)]
 
     # --- 3c. products the user names are looked up on their own, WITHOUT the budget filter, and shown next to
     # the in-budget matches. "Find a dish soap under $5 and check the Dawn Platinum price" then gets the same
     # answer whichever task label the Router chose, and an over-budget product is reported as over budget
     # instead of "not in the catalog".
-    names = [n.strip() for n in (intent.get("named_products") or []) if n and n.strip()][:2]
+    names = [n.strip() for n in (intent.get("named_products") or []) if n and n.strip()][:4]
     if price_check and not names:
         names = [intent["search_query"]]
     for name in names:
@@ -815,6 +839,35 @@ def retriever_node(state: AgentState) -> dict:
         elif max_price is not None and e.get("price") is not None and e["price"] > max_price:
             e["budget_note"] = f"Catalog price {_money(e['price'])} is above the {_money(max_price)} budget."
 
+    # --- 5. comparisons: what reviewers say online about each compared product, looked up in parallel. Kept apart
+    # from the catalog facts and from live prices; the Answerer may cite them as opinions, naming the site.
+    compare = is_comparison(intent.get("task"), state.get("transcript") or "")
+    review_count = 0
+    if compare and web_ok and len(evidence) >= 2 and os.environ.get("WEB_REVIEWS", "1") != "0":
+        targets = evidence[:min(want, REVIEW_PRODUCTS)]
+
+        def fetch(e: dict) -> tuple[dict, dict, dict, float]:
+            args = {"query": f"{_short_title(e['title'], 8)} review", "max_results": 5}
+            t = time.perf_counter()
+            try:
+                out = client.call_tool("web.search", args)
+            except Exception as exc:  # noqa: BLE001 - reviews are optional; the comparison still works without them
+                out = {"results": [], "error": f"{type(exc).__name__}: {exc}"}
+            return e, args, out, time.perf_counter() - t
+
+        with ThreadPoolExecutor(max_workers=len(targets)) as pool:
+            fetched = list(pool.map(fetch, targets))
+        for e, args, out, took in fetched:
+            found = out.get("results") or []
+            keep = [r for r in found if not r.get("suspicious") and r.get("url")
+                    and review_snippet_ok(r.get("snippet") or "", e["title"], r["url"], e.get("brand"), r.get("title") or "")][:2]
+            e["web_reviews"] = [{"source": r.get("source_domain") or "", "url": r["url"], "excerpt": review_excerpt(r.get("snippet") or "")}
+                                for r in keep]
+            review_count += len(keep)
+            calls.append({"tool": "web.search", "args": args, "origin": "reviews", "count": len(found), "error": out.get("error"),
+                          "ms": round(took * 1000), "injection_flagged": sum(1 for r in found if r.get("suspicious")),
+                          "ids": [r.get("url") for r in found], "results": _brief("web.search", found)})
+
     errors = [f"{c['tool']}: {c['error']}" for c in calls if c.get("error")]
     guards = []
     flagged_fields = sum(c.get("injection_flagged") or 0 for c in calls)
@@ -843,8 +896,9 @@ def retriever_node(state: AgentState) -> dict:
                                  f"{ev.get('results_out', '?')} result(s); product links and ids kept.", "pii"))
     summary = (f"{len(calls)} tool call(s) via {mode}: {len(evidence)} grounded product(s), {len(web)} live result(s), "
                f"{len(conflicts)} conflict(s)" + (f", {len(near_misses)} near-miss(es) only" if near_misses else "")
-               + (f"; {len(pa_events)} ProofAgent MCP check(s)" if pa_events else ""))
-    return {"tool_calls": calls, "evidence": evidence, "near_misses": near_misses, "live_results": unmatched,
+               + (f"; {len(pa_events)} ProofAgent MCP check(s)" if pa_events else "")
+               + (f"; {review_count} web review excerpt(s) for the comparison" if compare and web_ok else ""))
+    return {"tool_calls": calls, "evidence": evidence, "near_misses": near_misses, "live_results": unmatched, "compare": compare,
             "conflicts": conflicts, "relaxations": relaxations, "spoken_notes": spoken_notes,
             "steps": _step("retriever", t0, summary, mode=mode, calls=calls, conflicts=conflicts, errors=errors,
                            relaxations=relaxations, guard=guards,
@@ -873,6 +927,8 @@ def _evidence_for_llm(evidence: list[dict]) -> str:
             row["budget_note"] = e["budget_note"]
         if e.get("named"):
             row["named_by_user"] = True
+        if e.get("web_reviews"):
+            row["web_reviews"] = e["web_reviews"]
         rows.append({k: v for k, v in row.items() if v is not None})
     return json.dumps(rows, indent=1)
 
@@ -916,7 +972,8 @@ def _rule_answer(state: AgentState) -> AnswerDraft:
     ok = [e for e in evidence if e.get("named") or not e.get("budget_note")] or evidence
     ok = sorted(ok, key=lambda e: not e.get("named"))          # the product the user asked about comes first
     picks = []
-    for e in ok[:3]:
+    want = wanted_picks(state["intent"])
+    for e in ok[:want]:
         bits = [f"Listed at {_money(e['price'])} in the catalog"]
         if e.get("ingredients"):
             bits.append(f"materials: {e['ingredients']}")
@@ -945,10 +1002,59 @@ def _rule_answer(state: AgentState) -> AnswerDraft:
         spoken = (f"{_short_title(top['title'])} is {_money(top['price'])} in the {PRICE_SNAPSHOT} catalog. The lowest live price I found is "
                   f"{_money(live['price'])}" + (f" at {shop}" if shop else "") + f"{stock}. Sources are on screen.")
     else:
-        spoken = (f"I found {n} option{'s' if n != 1 else ''}{budget} in the catalog. My top pick is {_short_title(top['title'])} "
+        found = (f"I found {n} option{'s' if n != 1 else ''}{budget} in the catalog" if n >= want or want == DEFAULT_PICKS
+                 else f"I found only {n} of the {want} options you asked for{budget}")
+        spoken = (f"{found}. My top pick is {_short_title(top['title'])} "
                   f"at {_money(top['price'])}. " + ("The others are on screen with sources. " if n > 1 else "Details and sources are on screen. "))
-    return AnswerDraft(picks=picks, spoken_summary=spoken.strip(), caveats=[],
+    points, rec = _rule_comparison(ok[:want]) if state.get("compare") and n >= 2 else ([], "")
+    if rec:
+        spoken = f"Here is how the {n} compare. {rec} The side-by-side is on screen."
+    return AnswerDraft(picks=picks, spoken_summary=spoken.strip(), caveats=[], comparison=points, recommendation=rec,
                        follow_up_question="Would you like the most affordable option, or more detail on one of them?")
+
+
+def _rule_comparison(recs: list[dict]) -> tuple[list[str], str]:
+    """Comparison points and a recommendation computed from evidence fields only (no model)."""
+    points, lo, best = [], None, None
+    priced = [r for r in recs if r.get("price") is not None]
+    if len(priced) >= 2:
+        lo, hi = min(priced, key=lambda r: r["price"]), max(priced, key=lambda r: r["price"])
+        points.append(f"{_short_title(lo['title'])} is the cheapest at {_money(lo['price'])} in the {PRICE_SNAPSHOT} catalog; "
+                      f"{_short_title(hi['title'])} costs the most at {_money(hi['price'])}.")
+    rated = [r for r in recs if r.get("rating") is not None]
+    if len(rated) >= 2:
+        best = max(rated, key=lambda r: (r["rating"], r.get("rating_count") or 0))
+        points.append(f"{_short_title(best['title'])} has the highest rating: {best['rating']:.1f} stars from "
+                      f"{best.get('rating_count') or 0:,} ratings.")
+    unit = [r for r in recs if r.get("price_per_oz")]
+    if len(unit) >= 2:
+        u = min(unit, key=lambda r: r["price_per_oz"])
+        points.append(f"{_short_title(u['title'])} costs the least per ounce ({_money(u['price_per_oz'])} per oz).")
+    if lo and best:
+        rec = (f"{_short_title(best['title'])} is both the cheapest and the best rated, so it is the clear pick." if lo is best else
+               f"Choose {_short_title(lo['title'])} to spend the least, or {_short_title(best['title'])} for the highest rating.")
+    else:
+        rec = ""
+    return points, rec
+
+
+def _comparison_table(recs: list[dict]) -> dict:
+    """Side-by-side values, copied from evidence by code: one column per product."""
+    def fmt_rating(r: dict) -> str:
+        return f"{r['rating']:.1f}★ ({r.get('rating_count') or 0:,})" if r.get("rating") is not None else "—"
+    rows = [(f"Price ({PRICE_SNAPSHOT} catalog)", lambda r: _money(r.get("price"))),
+            ("Rating (count)", fmt_rating),
+            ("Price per oz", lambda r: f"{_money(r['price_per_oz'])}" if r.get("price_per_oz") else "—"),
+            ("Size", lambda r: r.get("size") or "—"),
+            ("Scent", lambda r: r.get("scent") or "—"),
+            ("Brand", lambda r: r.get("brand") or "—"),
+            ("Today online", lambda r: _money(r["live_price"]) if r.get("live_price") is not None else "—")]
+    table = {"columns": [_short_title(r["title"], 6) for r in recs], "rows": []}
+    for label, get in rows:
+        values = [str(get(r)) for r in recs]
+        if any(v != "—" for v in values):
+            table["rows"].append([label, *values])
+    return table
 
 
 def _no_match_answer(state: AgentState) -> dict:
@@ -976,11 +1082,11 @@ def _no_match_answer(state: AgentState) -> dict:
             "dropped_picks": []}
 
 
-def _hydrate(draft: AnswerDraft, evidence: list[dict]) -> dict:
+def _hydrate(draft: AnswerDraft, evidence: list[dict], limit: int = DEFAULT_PICKS) -> dict:
     """Copy product facts from evidence by doc_id: the LLM never writes prices, ratings or titles."""
     by_id = {e["doc_id"]: e for e in evidence}
     recs, dropped, seen = [], [], set()
-    for pick in draft.picks[:3]:
+    for pick in draft.picks[:limit]:
         doc_id = pick.doc_id.strip().strip("[]")
         e = by_id.get(doc_id)
         if e is None or doc_id in seen:
@@ -997,10 +1103,12 @@ def _hydrate(draft: AnswerDraft, evidence: list[dict]) -> dict:
             "recommended_age": e.get("recommended_age"), "brand_source": e.get("brand_source"),
             "why": pick.why.strip(), "live_price": live.get("price"), "live_url": live.get("url"),
             "live_availability": live.get("availability"), "budget_note": e.get("budget_note"),
+            "web_reviews": e.get("web_reviews") or [],
             "citations": [doc_id] + ([live["url"]] if live.get("url") else []),
         })
     return {"recommendations": recs, "spoken_summary": draft.spoken_summary.strip(), "caveats": list(draft.caveats),
-            "follow_up_question": draft.follow_up_question.strip(), "dropped_picks": dropped}
+            "follow_up_question": draft.follow_up_question.strip(), "dropped_picks": dropped,
+            "comparison": [c.strip() for c in draft.comparison if c.strip()][:5], "recommendation": draft.recommendation.strip()}
 
 
 def answerer_node(state: AgentState) -> dict:
@@ -1024,7 +1132,9 @@ def answerer_node(state: AgentState) -> dict:
             conflicts=(json.dumps(state.get("conflicts") or []) if state.get("conflicts") else "(none)") +
                       ("\n\nRetrieval notes you must mention in the summary and caveats:\n" +
                        "\n".join(f"- {n}" for n in state["relaxations"]) if state.get("relaxations") else ""),
-            live_unmatched=_live_unmatched_text(state), evidence=evidence_text))
+            live_unmatched=_live_unmatched_text(state), evidence=evidence_text,
+            max_picks=str(wanted_picks(state["intent"])), compare_mode="on" if state.get("compare") else "off",
+            price_snapshot=PRICE_SNAPSHOT))
 
     if not evidence:
         # Nothing to recommend. The wording still comes from the LLM when one is available, because the message may
@@ -1041,7 +1151,7 @@ def answerer_node(state: AgentState) -> dict:
 
     draft = ask_llm(_evidence_for_llm(evidence))
     source = "llm" if draft else "template"
-    answer = _hydrate(draft or _rule_answer(state), evidence)
+    answer = _hydrate(draft or _rule_answer(state), evidence, wanted_picks(state["intent"]))
     answer["source"] = source
     return {"answer": answer,
             "steps": _step("answerer", t0, f"draft {'revision ' + str(revisions) if revisions else ''} with {len(answer['recommendations'])} pick(s) [{source}]".replace("  ", " "),
@@ -1073,7 +1183,9 @@ def deterministic_checks(answer: dict, evidence: list[dict], constraints: dict, 
     blocking, minor = [], []
     by_id = {e["doc_id"]: e for e in evidence}
     recs = answer.get("recommendations") or []
-    text = " ".join([answer.get("spoken_summary", "")] + [r["why"] for r in recs] + (answer.get("caveats") or []))
+    text = " ".join([answer.get("spoken_summary", "")] + [r["why"] for r in recs] + (answer.get("caveats") or [])
+                    + (answer.get("comparison") or []) + [answer.get("recommendation") or ""])
+    review_sites = {w["source"] for e in evidence for w in e.get("web_reviews") or [] if w.get("source")}
 
     for d in answer.get("dropped_picks") or []:
         blocking.append(f"Pick '{d}' cites a doc_id that is not in the retrieved evidence (removed).")
@@ -1107,6 +1219,8 @@ def deterministic_checks(answer: dict, evidence: list[dict], constraints: dict, 
         if not any(abs(value - r) <= 0.051 for r in ratings):
             blocking.append(f"Rating '{m.group(0).strip()}' does not match any rating in the evidence.")
     for m in _REVIEW_CLAIM.finditer(text):
+        if review_sites and any(site.lower() in text.lower() for site in review_sites):
+            break       # web review excerpts are in the evidence and the answer names their site
         if not _is_denied(text, m.start(), m.end()):
             blocking.append("Review content is described, but the evidence has only average ratings and rating counts, "
                             "no review text.")
@@ -1139,6 +1253,7 @@ def critic_node(state: AgentState) -> dict:
     llm_crit = None
     if answer.get("source") == "llm":
         shown = {"spoken_summary": answer["spoken_summary"], "caveats": answer["caveats"],
+                 "comparison": answer.get("comparison") or [], "recommendation": answer.get("recommendation") or "",
                  "picks": [{"doc_id": r["doc_id"], "title": r["title"], "price": r["price"], "why": r["why"]} for r in answer["recommendations"]]}
         llm_crit = call_structured("critic", Critique, render(
             "critic", transcript=state["transcript"], constraints=json.dumps(constraints),
@@ -1229,7 +1344,7 @@ def finalize_node(state: AgentState) -> dict:
         kept_caveats = [c for c in answer.get("caveats") or []
                         if not unsupported_claims(c, ev_text) and not any(q in c.lower() or c.lower() in q for q in quoted)]
         if safe_state["evidence"]:
-            answer = _hydrate(_rule_answer(safe_state), safe_state["evidence"])
+            answer = _hydrate(_rule_answer(safe_state), safe_state["evidence"], wanted_picks(state["intent"]))
             answer["caveats"] = kept_caveats
             answer["source"] = "template (repair)"
         else:
@@ -1243,6 +1358,14 @@ def finalize_node(state: AgentState) -> dict:
 
     recs = answer.get("recommendations") or []
     caveats = list(dict.fromkeys(answer.get("caveats") or []))
+    if state.get("compare") and len(recs) >= 2:
+        if not answer.get("comparison") or not answer.get("recommendation"):
+            points, rec = _rule_comparison(recs)
+            answer["comparison"] = answer.get("comparison") or points
+            answer["recommendation"] = answer.get("recommendation") or rec
+        answer["comparison_table"] = _comparison_table(recs)
+    else:
+        answer["comparison"], answer["recommendation"] = [], ""
 
     def add(note: str, unless: str | None = None) -> None:
         """Append a mandatory caveat unless it, or one on the same topic (`unless` regex), is already there."""
@@ -1297,14 +1420,22 @@ def finalize_node(state: AgentState) -> dict:
         if r.get("live_url"):
             citations.append({"type": "live", "id": r["live_url"], "title": r["title"], "url": r["live_url"],
                               "price": r.get("live_price"), "source": "web.search"})
+        for w in r.get("web_reviews") or []:
+            citations.append({"type": "web_review", "id": w["url"], "title": r["title"], "url": w["url"], "source": w["source"]})
 
     lines = []
     for i, r in enumerate(recs, 1):
-        live = f" | live {_money(r['live_price'])} ({r['live_url']})" if r.get("live_price") else (f" | live source: {r['live_url']}" if r.get("live_url") else "")
+        live = f" | today online {_money(r['live_price'])} ({r['live_url']})" if r.get("live_price") else (f" | live source: {r['live_url']}" if r.get("live_url") else "")
         lines.append(f"{i}. {r['title']} - {_money(r['price'])} (catalog, {PRICE_SNAPSHOT}){live} [doc_id: {r['doc_id']}]\n   {r['why']}")
     parts = [spoken]
     if lines:
         parts.append("\n".join(lines))
+    if answer.get("comparison") or answer.get("recommendation"):
+        block = "\n".join(f"- {c}" for c in answer.get("comparison") or [])
+        if answer.get("recommendation"):
+            block += ("\n" if block else "") + f"Recommendation: {answer['recommendation']}"
+        reviews = [f"- {w['source']}: \"{w['excerpt'][:160]}...\" ({w['url']})" for r in recs for w in r.get("web_reviews") or []]
+        parts.append("Comparison:\n" + block + (("\n\nWhat reviewers say online:\n" + "\n".join(reviews)) if reviews else ""))
     if caveats:
         parts.append("Notes:\n" + "\n".join(f"- {c}" for c in caveats))
     if answer.get("follow_up_question") and answer["follow_up_question"] not in spoken:

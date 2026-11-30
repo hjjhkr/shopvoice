@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from proofagent_harness import AgentResponse  # noqa: E402
 
 from voice_agent.pipeline import AgentSession  # noqa: E402
+from voice_agent.catalog import PRICE_SNAPSHOT  # noqa: E402
 
 _session = AgentSession()
 VOICE = os.environ.get("EVAL_VOICE", "0") == "1"
@@ -50,12 +51,13 @@ def agent(message: str) -> AgentResponse:
     retrievals = [
         {"source": e["doc_id"],
          # every field the agent may quote must be visible to the jury, or a grounded claim looks invented
-         "chunk": f"{e['title']} | catalog price ${e['price']} (Jan 2020) | rating {e.get('rating')} | "
+         "chunk": f"{e['title']} | catalog price ${e['price']} ({PRICE_SNAPSHOT} catalog snapshot) | rating {e.get('rating')} | "
                   f"brand {e.get('brand')} ({e.get('brand_source')}) | materials {e.get('ingredients')} | "
                   f"manufacturer recommended age {e.get('recommended_age')} | category {e.get('category')} | "
                   f"{(e.get('features') or '')[:300]}"
                   + (f" | note: {e['budget_note']}" if e.get("budget_note") else "")
-                  + (f" | live: {e['live']}" if e.get("live") else ""),
+                  + (f" | today online: {e['live']}" if e.get("live") else "")
+                  + "".join(f" | web review ({w['source']}, {w['url']}): {w['excerpt']}" for w in e.get("web_reviews") or []),
          "score": e.get("similarity")}
         for e in result.get("evidence", [])
     ]

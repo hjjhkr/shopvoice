@@ -189,6 +189,11 @@ flowchart LR
 - **Hard requirements are checked in code**: rating floor, product line ("WetJet"), fragrance-free, brand, material.
   A product that fails one is never recommended in place of a match. When nothing passes, the closest products are
   listed as non-matches and the agent asks how to go on, for example whether to lower the rating bar.
+- **As many options as asked**: "show me six" returns six picks (3 by default, 10 at most).
+- **Comparisons** ("compare the top two", "compare these four") get a side-by-side table built by code from catalog
+  fields, a short analysis and a recommendation. With live search configured, each compared product's web reviews
+  are looked up in parallel and cited by site as opinions, never as catalog facts. Prices and budgets always use the
+  2023 catalog; today's online price is looked up only when the user asks for it.
 - **Named products** ("check the Seventh Generation Free & Clear price") are looked up outside the budget filter and
   labelled "above your budget" instead of "not found".
 

@@ -521,3 +521,81 @@ def test_no_match_offers_to_lower_the_rating_bar():
     assert a["recommendations"] == []
     assert "rated 4.8 stars or higher" in a["spoken_summary"] and "lower the rating bar" in a["follow_up_question"]
     assert any("not matches" in c and "[d1]" in c for c in a["caveats"])
+
+
+# ---- number of options, comparisons and web reviews (PR #20) -----------------------------------------------------
+def test_requested_count_is_read_but_quantities_are_not():
+    from voice_agent.graph.rules import extract_count
+    assert extract_count("Show me 6 fragrance-free laundry detergents under 20 dollars") == 6
+    assert extract_count("give me six options") == 6
+    assert extract_count("what are the top 5 dish soaps") == 5
+    assert extract_count("Compare the top two") == 2
+    assert extract_count("compare these four") == 4
+    assert extract_count("给我6个选项") == 6
+    for text in ("Find me a 2 pack of paper towels under 15 dollars", "a dish soap under 10 dollars",
+                 "rated at least 4 stars", "I need 2 bottles of bleach", "the 12 count pods"):
+        assert extract_count(text) is None, text
+
+
+def test_wanted_picks_defaults_caps_and_counts_named_products():
+    from voice_agent.graph.nodes import wanted_picks
+    assert wanted_picks({"task": "product_search"}) == 3
+    assert wanted_picks({"task": "product_search", "num_options": 6}) == 6
+    assert wanted_picks({"task": "product_search", "num_options": 40}) == 10
+    assert wanted_picks({"task": "product_comparison", "named_products": ["A b", "C d", "E f", "G h"]}) == 4
+
+
+def test_hydrate_keeps_as_many_picks_as_asked():
+    from voice_agent.graph.nodes import _hydrate
+    from voice_agent.schemas import AnswerDraft, Pick
+    ev = [{"doc_id": f"d{i}", "title": f"Soap {i}", "price": 5.0 + i} for i in range(7)]
+    draft = AnswerDraft(picks=[Pick(doc_id=f"d{i}", why="x") for i in range(7)], spoken_summary="s",
+                        comparison=["a", " ", "b"], recommendation=" pick d0 ")
+    assert len(_hydrate(draft, ev)["recommendations"]) == 3
+    out = _hydrate(draft, ev, 6)
+    assert len(out["recommendations"]) == 6 and out["comparison"] == ["a", "b"] and out["recommendation"] == "pick d0"
+
+
+def test_rule_comparison_and_table_use_evidence_values_only():
+    from voice_agent.graph.nodes import _comparison_table, _rule_comparison
+    recs = [{"title": "Dawn Ultra Dish Soap", "price": 5.39, "rating": 4.8, "rating_count": 61277, "price_per_oz": 0.19, "size": "28 oz"},
+            {"title": "Palmolive Spray Dish Soap", "price": 8.99, "rating": 4.3, "rating_count": 314, "price_per_oz": 0.53}]
+    points, rec = _rule_comparison(recs)
+    assert any("$5.39" in p and "cheapest" in p for p in points) and any("4.8 stars" in p for p in points)
+    assert "clear pick" in rec and "Dawn" in rec
+    table = _comparison_table(recs)
+    labels = [r[0] for r in table["rows"]]
+    assert labels[0].startswith("Price (2023") and "Rating (count)" in labels and "Scent" not in labels   # empty rows dropped
+    assert table["rows"][0][1:] == ["$5.39", "$8.99"]
+
+
+def test_review_filter_keeps_opinions_and_drops_product_copy():
+    from voice_agent.graph.rules import review_snippet_ok
+    title, brand = "Seventh Generation Free & Clear Laundry Detergent", "Seventh Generation"
+    review = ("In terms of cleaning power, the detergent does its job. Clothes come out looking fresh, and we appreciate "
+              "the lack of dyes. Our tests of Seventh Generation detergent")
+    assert review_snippet_ok(review, title, "https://safehouseholdcleaning.com/r", brand)
+    assert not review_snippet_ok(review, title, "https://www.seventhgeneration.com/p", brand)          # the brand's own site
+    copy = "Biobased power lifts tough stains. Made for Sensitive Skin with 0% Dyes. Seventh Generation laundry detergent"
+    assert not review_snippet_ok(copy, title, "https://amazon.com/p", brand)
+    other = "I love it, 5 stars, we used it for months and customers agree. Tide Pods detergent works."
+    assert not review_snippet_ok(other, title, "https://reddit.com/r", brand)                        # another product
+
+
+def test_review_claims_need_a_named_web_source():
+    from voice_agent.graph.nodes import deterministic_checks
+    ev = [{"doc_id": "d1", "title": "Dawn Ultra Dish Soap", "price": 5.39, "rating": 4.8}]
+    rec = [{"doc_id": "d1", "title": "Dawn Ultra Dish Soap", "price": 5.39, "why": "Listed at $5.39."}]
+    said = {"recommendations": rec, "spoken_summary": "Reviewers say it cuts grease.", "caveats": []}
+    blocking, _ = deterministic_checks(said, ev, {}, [])
+    assert any("Review content" in b for b in blocking)
+    ev[0]["web_reviews"] = [{"source": "costcoinsider.com", "url": "https://costcoinsider.com/x", "excerpt": "cuts grease well"}]
+    said["recommendation"] = "A review on costcoinsider.com says it cuts grease well."
+    blocking, _ = deterministic_checks(said, ev, {}, [])
+    assert not any("Review content" in b for b in blocking)
+
+
+def test_review_excerpt_keeps_the_opinion_sentences():
+    from voice_agent.graph.rules import review_excerpt
+    snippet = "Sodium Citrate\n\nGlycerin\n\nSalt\n\nOur tests found it does its job on grass stains. Buy now at a great price"
+    assert review_excerpt(snippet) == "Our tests found it does its job on grass stains."
