@@ -6,6 +6,31 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · iPhones show the microphone prompt
+
+Pull request [#14](https://github.com/hjjhkr/shopvoice/pull/14).
+
+### Fixed
+
+- **On an iPhone, tapping "Allow the microphone" showed no prompt.**
+  - Every iPhone browser runs on WebKit, which shows the permission prompt only from a real tap. The button asked at
+    the first touch of the finger, which WebKit does not count as a tap, so the request was refused silently.
+  - The request now runs on the tap itself. Press and hold still works.
+  - A refusal is no longer remembered as "blocked" unless the browser says so, so the next tap asks again.
+  - A page refresh no longer replaces an error message or "Microphone ready" with the default text.
+
+### Added
+
+- **Mic diagnostics.** The button records in `logs/mic_events.jsonl`:
+  - the permission state at load;
+  - each request, granted or refused, with the browser's error name;
+  - failures to start;
+  - the browser.
+
+  This is how problems on phones we cannot test on get diagnosed.
+
+---
+
 ## 2026-11-30 · The mic asks for permission first
 
 Pull request [#13](https://github.com/hjjhkr/shopvoice/pull/13).
