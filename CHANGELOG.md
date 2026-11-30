@@ -1,0 +1,198 @@
+# Changelog
+
+**English** · [简体中文](CHANGELOG.zh-CN.md)
+
+What changed in ShopVoice, newest first. Each entry links to its pull request.
+
+---
+
+## 2026-11-28 · Shopper view, live view switching, bilingual docs
+
+Pull request [#7](https://github.com/hjjhkr/shopvoice/pull/7).
+
+### Added
+
+- **Shopper view** (`src/voice_agent/ui/shopper.py`). A customer-facing rendering of the same page, chosen with a
+  switch at the top (🛍 Shopper view / 🛠 Developer view). It is the same service and the same conversation, drawn
+  differently.
+  - **While waiting:**
+    - an instant "Got it, one moment";
+    - a progress checklist (Understand · Search · Compare · Reply) with an animated bar;
+    - interim replies as each step finishes, such as "Looking for stainless steel cleaner under $15.00, ideally
+      eco-friendly" and "Found 6 good matches" with photo previews.
+  - **The answer:**
+    - the spoken summary with audio;
+    - product cards with photo, price, stars and rating count, "the listing says" claims, live price and a link;
+    - a "Good to know" section;
+    - quick follow-up buttons.
+  - **Hidden from customers:** doc ids, tool names and guard categories. A blocked request gets a friendly reply;
+    the developer view still names the check that blocked it.
+- **Switching views while a request runs** (`src/voice_agent/ui/live.py`).
+  - The agent runs on a background thread and records every step.
+  - Both views redraw that record twice a second (`st.fragment(run_every=0.5)`).
+  - Switching mid-run no longer cancels the request: the developer view shows the live pipeline and step cards, the
+    shopper view the progress bubble.
+  - Inputs are locked in both views until the request ends.
+- **Product photos.** The catalog gains each listing's main image (`image` column, 100% coverage). It is used by the
+  shopper cards and returned by `rag.search`.
+- **Bilingual README.** `README.md` (English) and `README.zh-CN.md` (Chinese) have five Mermaid diagrams each:
+  - architecture;
+  - one request end to end;
+  - agentic RAG;
+  - guardrail layers;
+  - the shopper waiting flow.
+- **This changelog.**
+
+### Changed
+
+- **"✓ flagged, restored" instead of "!" for false positives.**
+  - ProofAgent often masks public catalog data, such as product links as URLs and product ids as order or member
+    ids. ShopVoice puts these back.
+  - When nothing is left masked, the Retriever and Output guard steps now show a green "✓ flagged, restored" and
+    the checkpoint PASSED.
+  - A real mask, such as a person's name or an email in a snippet, is still shown as "sanitised" and lists what
+    stayed masked.
+- **Customer-friendly guard replies.** The block, review and error replies are reworded for shoppers. A ProofAgent
+  block on chemical mixing (category `cbrne`) gives the chemical safety note.
+- **Docs.**
+  - `docs/DEMO.md` walks through both views.
+  - `docs/MCP.md` documents ProofAgent's MCP server as the second MCP server.
+  - The showcase page `index.html` shows the ten safety layers and the output step, with re-recorded traces.
+- **Streamlit deprecation.** `use_container_width` is replaced by `width` (removes the log warnings).
+
+### Fixed
+
+- **Product link broken by the output scan.** ProofAgent masked the product id inside a product URL
+  (`amazon.com/dp/B0912ZQLD5`) as an order id, and it was not put back. The run's product ids, SKUs and links now
+  count as public catalog data.
+- **Stale README claims:**
+  - "temperature 0": the temperature parameter is not sent by default;
+  - "remembers 4 turns": the session keeps the last 12 turns, and the Router reads the last 8;
+  - old column names in the UI section.
+
+### Tests
+
+90 pass (+10 opt-in live ProofAgent tests). New: shopper helpers (3), background run (2), restored masks (2).
+
+---
+
+## 2026-11-27 · ProofAgent at input, during the run (MCP) and output
+
+Pull request [#6](https://github.com/hjjhkr/shopvoice/pull/6). The layout follows ProofAgent's recommended "hybrid"
+production setup: its API in front of and behind the agent, its MCP server inside the run. Our code makes every
+check, so a prompt injection cannot skip one.
+
+### Added
+
+- **Checks during the run (MCP).** `runtime_guard.GuardedToolClient` wraps the product-discovery MCP client.
+  - Before every `rag.search` / `web.search` it calls ProofAgent's MCP tool `check_tool_call`, and after it
+    `check_tool_result`, over a persistent session with `https://nano.proofagent.ai/mcp`.
+  - A blocked call is not run.
+  - A blocked batch of results is re-checked result by result, so the clean results are kept and only the bad ones
+    are withheld.
+  - Nano reads about 6,000 characters, so results are sent as the text the model reads, in chunks under 5,000
+    characters.
+- **Output check (API).** A new `output_guard` node before TTS scans the reply (`POST /v1/scan`, direction
+  `output`).
+  - BLOCK or REVIEW: the reply is withheld and replaced with a safe one.
+  - MASK: the masked text is used.
+  - Fixed replies are not sent.
+- **`PROOFAGENT_GUARD_CHECKPOINTS`** chooses which of the four checks run (`input,tool_call,tool_result,output`).
+- **Developer view additions:**
+  - an Output guard step;
+  - a ProofAgent MCP table in the Retriever card;
+  - checkpoint rows for all three ProofAgent layers;
+  - the free calls left, shown in the header.
+
+### Changed
+
+- **Masks over public product data are put back:** URLs, doc ids, prices, titles and brands. A brand is restored only
+  if the masked word, with its neighbours, spells a whole catalog brand, so real names stay masked.
+- **Tests and evaluation scripts default to `PROOFAGENT_GUARD=off`**, so they do not spend the free quota.
+
+### Tests
+
+83 pass (6 new, with a fake ProofAgent). 10/10 live Nano tests pass.
+
+---
+
+## 2026-11-27 · Catalog switched to Amazon Reviews 2023, Household Supplies
+
+Pull request [#5](https://github.com/hjjhkr/shopvoice/pull/5). The course now allows other datasets. The first
+catalog (Amazon Product Dataset 2020) was 67% toys, with no ratings, brands or ingredients. The brief's own example,
+"eco-friendly stainless steel cleaner under $15", could only answer "no match".
+
+### Data
+
+- **Download** (`download_hh2023`):
+  - streams the Health & Household metadata (2.5 GB);
+  - keeps Household Supplies items with a price and at least 10 ratings (58,218 of 797,563);
+  - indexes the 25,000 most-rated;
+  - excludes tobacco listings.
+- **Every product now has:**
+  - an average rating and a rating count;
+  - a brand for 98% of products, from the Brand / Manufacturer fields;
+  - listing claims such as "plant-based" or "fragrance-free", kept as seller wording;
+  - materials, for physical goods only;
+  - unit prices per ounce or per count.
+
+### Agent
+
+- **Prompts and finalizer:**
+  - ratings are quoted with their count;
+  - no review text is claimed;
+  - listing claims are attributed to the listing;
+  - prices are a 2023 snapshot.
+- **Critic:** a stated rating must match the evidence, and review content is blocked.
+- **Router:**
+  - a surface the product cleans ("stainless steel cleaner") is not a material;
+  - any product request is a catalog search, so a laptop is "not in the catalog", not out of scope;
+  - off-topic requests get a general reply.
+- **RAG:** when the filters leave 1,500 products or fewer, every one is scored by similarity. The strong / weak match
+  label was recalibrated on a rewritten 65-query benchmark.
+- **Input guard:** catalog brand names that ProofAgent masks as personal names are restored.
+
+### Evaluation
+
+Claude Haiku 5.5, fixture web search, guard off:
+
+| Check | Result |
+|---|---|
+| Tests | 76/76, plus 10/10 live ProofAgent |
+| Stage checks (21 scenarios) | 186/186 |
+| Retrieval, named items | Hit@1 0.94 |
+| Retrieval, attributes | P@5 0.99 |
+| False matches | 1 of 10 |
+| ProofAgent run 5 | 9.39/10, SILVER |
+
+Traps, scenarios, the web fixture and the docs were rewritten for the new catalog.
+
+---
+
+## Earlier
+
+| Date | Pull request | Change |
+|---|---|---|
+| 2026-11-22 | [#4](https://github.com/hjjhkr/shopvoice/pull/4) | README shows the ProofAgent Nano input guard in the architecture |
+| 2026-11-22 | [#3](https://github.com/hjjhkr/shopvoice/pull/3) | ProofAgent Nano input guard before the Router (`input_guard` node, fails closed) |
+| 2026-11-20 | [#2](https://github.com/hjjhkr/shopvoice/pull/2) | Retrieval benchmark (65 queries) and ablation: dense, BM25, hybrid RRF, hybrid with rerank |
+| 2026-11-19 | [#1](https://github.com/hjjhkr/shopvoice/pull/1) | Setup verified on macOS; TTS reply audio fixed on macOS |
+| 2026-11-19 | — | First version: LangGraph voice pipeline, MCP server (`rag.search`, `web.search`), Streamlit UI, ProofAgent and stage-level evaluation |
+
+---
+
+## Upgrade notes
+
+After pulling these changes:
+
+1. **Rebuild the catalog file** (about 1 minute; the vector index does not need rebuilding). This adds the `image`
+   column used by the shopper view.
+
+   ```bash
+   python -m voice_agent.data.ingest
+   ```
+
+2. **Optional ProofAgent checks.** Set `PROOFAGENT_GUARD=on` and `PROOFAGENT_NANO_KEY` in your own `.env` (see
+   `.env.example`). Never commit `.env`.
+3. **Start the UI as before** (`scripts/run_ui`). It opens in the Shopper view; the switch at the top opens the
+   Developer view.

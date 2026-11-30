@@ -340,6 +340,7 @@ index.html        单文件图解说明
 
 | 文档 | 内容 |
 |---|---|
+| [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md) | 更新日志，最新的在前，含升级须知 |
 | [index.html](index.html) | 图解说明，含可交互架构图和运行记录（英文） |
 | [docs/MCP.md](docs/MCP.md) | MCP 工具 schema、缓存、限流、日志（英文） |
 | [docs/INPUT_GUARD.md](docs/INPUT_GUARD.md) | ProofAgent 防护：输入、运行时 MCP、输出（英文） |
