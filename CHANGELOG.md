@@ -6,6 +6,48 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · Phone-friendly mic
+
+Pull request [#12](https://github.com/hjjhkr/shopvoice/pull/12).
+
+### Changed
+
+- **A big microphone button that works on phones.**
+  - Streamlit's recorder was a small icon, hard to hit on a phone, with little feedback.
+  - The shopper view now has its own button (`src/voice_agent/ui/mic.py`). Tap to start and tap again to send, or
+    press and hold, then release to send.
+  - While recording, the button turns red, shows a timer and has a ✕ to cancel. It stops by itself after 30 s.
+  - When the mic cannot be used, the button says why:
+    - the page is not on HTTPS (phones only allow the mic on `https://` pages);
+    - permission was denied;
+    - the browser cannot record.
+  - Recordings reach the ASR as WebM (Chrome, Android) or MP4 (Safari, iPhone).
+
+### Tests
+
+94 pass (+10 opt-in live ProofAgent tests). New: decoding a recording, with the right file type for iPhone.
+
+---
+
+## 2026-11-30 · Deployment contract
+
+Pull request [#11](https://github.com/hjjhkr/shopvoice/pull/11).
+
+### Added
+
+- **`AGENTS.md`**, for people and AI agents; `CLAUDE.md` loads it.
+  - `main` deploys itself to the live site within a minute of a merge.
+  - The file lists what that automatic deploy relies on: entry point, port, install command, `.env`, the `data/`
+    index, startup time, a forward-only `main`, and several users at once.
+  - A change that breaks the contract starts its pull request title with `[deploy:manual]` and lists its deploy
+    steps. The server then keeps the current version and alerts the owner.
+- **`deploy/precheck.py`**: the check the server runs before it restarts on new code. It compiles the code, imports
+  it, and renders both views headless.
+- **`deploy/protected-paths`**: core files. A change to one of them still deploys, with an alert to the owner.
+- **A pull request template** that asks for the deploy impact.
+
+---
+
 ## 2026-11-30 · Voice first, spoken replies that play, several users at once
 
 Pull request [#10](https://github.com/hjjhkr/shopvoice/pull/10).
