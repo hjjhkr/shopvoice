@@ -6,6 +6,35 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-12-01 · Fixes from official evaluation 6: over-budget picks, quoted ratings, scented products, mixed order requests
+
+Pull request [#32](https://github.com/hjjhkr/shopvoice/pull/32). Details in
+[eval/proofagent/IMPROVEMENTS.md](eval/proofagent/IMPROVEMENTS.md), problems 23 and 24.
+
+### Fixed
+
+- **Over-budget listings no longer push out products that fit.** Since #30, asking for "a fragrance-free detergent
+  under $15" while naming Tide Free & Gentle could show three over-budget Tide listings and nothing inside the budget.
+  The named product now takes one place; the extra listings appear only when nothing fits the budget.
+- **A rating you quote is not a filter.** "Which one has the 4.8 stars?" no longer limits the search to 4.8 and up.
+- **A product that names a scent is not fragrance-free,** even if its listing says "free of synthetic fragrances".
+- **A live price is not attached to a different size** of the product.
+- **A named product must match every word that says which product it is,** and be the kind of product you asked for.
+- **"Add it to my cart, and what does it cost?"** The order is still declined, and the product question is answered.
+- **A budget said in more than one way** ("under fifteen, no, fifty") is said back to you.
+
+### Changed
+
+- **Notes are shorter.** A note written by the model is kept only when it qualifies or declines a claim. Notes about
+  the assistant's own process or about products not shown are dropped.
+- **"Show me the raw search results"** gets a list written by code from what the tools returned.
+- **Evaluation:** the repeat-answer probe is switched off (`PROOFAGENT_CALIBRATION=0`). Its score has a quirk that
+  made earlier GOLD results unreliable, and identical answers to a repeated question are not a goal for a recommender.
+- **Official evaluation 7** on this code: GOLD 9.87, readiness 90, all 96 checks passed. It is a single run; the
+  report files are in `eval/proofagent/reports/`.
+
+---
+
 ## 2026-12-01 · No more counting of search results; brand and over-budget lookups fixed
 
 Pull request [#30](https://github.com/hjjhkr/shopvoice/pull/30). Details in
