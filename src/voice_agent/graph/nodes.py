@@ -36,7 +36,6 @@ REVIEW_PRODUCTS = 4      # comparisons: products whose web reviews are looked up
 MAX_REVISIONS = 1
 MAX_SPOKEN_WORDS = 45
 MAX_SPOKEN_SECONDS = 15
-VERY_STRONG_SIM = 0.60      # similarity needed to accept a hit that does not contain the product's head noun
 PRODUCT_TASKS = {"product_search", "product_comparison", "price_availability_check", "product_question"}
 
 
@@ -592,14 +591,32 @@ _ACCESSORY = (r"(?:booster|additive|enhancer|dispenser|holder|organizer|containe
               r"rack|bag|bottle|liner)s?")
 
 
+# Other names a listing uses for the same kind of product. Only these count as the product without its own noun.
+_TYPE_SYNONYMS = {
+    "soap": ("dishwashing liquid", "dish liquid", "dishwashing detergent", "hand wash", "body wash"),
+    "detergent": ("laundry pods", "laundry sheets", "laundry strips", "eco-strips", "washing powder"),
+    "towel": ("kitchen roll",),
+    "cleaner": ("cleaning spray", "cleaning wipes", "degreaser"),
+    "spray": ("aerosol",),
+    "freshener": ("air refresher", "room spray", "odor eliminator"),
+    "bag": ("trash liner", "garbage liner"),
+}
+
+
+def _noun_pattern(noun: str) -> str:
+    """Singular and plural: 'battery' and 'batteries' (the head noun may arrive as 'batterie')."""
+    stem = re.sub(r"(?:ie|y)$", "", noun) if re.search(r"[^aeiou](?:ie|y)$", noun) else None
+    return rf"\b{re.escape(stem)}(?:y|ies)\b" if stem else rf"\b{re.escape(noun)}(?:s|es)?\b"
+
+
 def _is_type(head: str, r: dict) -> bool:
-    """The product is the requested kind of thing: its head noun appears in the title or category, and not only as the
-    modifier of an accessory ("detergent booster" is not a detergent)."""
+    """The product is the requested kind of thing: its head noun (or a listed synonym) appears in the title or
+    category, and not only as the modifier of an accessory ("detergent booster" is not a detergent)."""
     text = _type_text(r)
-    for m in re.finditer(rf"\b{re.escape(head)}(?:s|es)?\b", text, re.I):
+    for m in re.finditer(_noun_pattern(head), text, re.I):
         if not re.match(rf"[\s-]+{_ACCESSORY}\b", text[m.end():], re.I):
             return True
-    return False
+    return any(re.search(rf"\b{re.escape(s)}\b", text, re.I) for s in _TYPE_SYNONYMS.get(head, ()))
 
 
 def _is_named(name: str, title: str) -> bool:
@@ -751,6 +768,7 @@ def retriever_node(state: AgentState) -> dict:
             run("rag.search", {"query": simple}, "retry-simpler-query")
 
     other_brand: list[dict] = []
+    type_misses: list[dict] = []
     brand_note = ""
     if not strong() and constraints.get("brand"):
         # Brand filter matched nothing: look at what else exists under the same name, and say so.
@@ -780,12 +798,13 @@ def retriever_node(state: AgentState) -> dict:
         if same_type:      # e.g. drop a "glass cleaner wipe" returned for "glass cleaner spray"
             evidence_rag = same_type
         else:
-            # Nothing is named like the request. Keep only near-certain semantic matches (synonyms such as
-            # "sneakers" for "shoes") and say they are not exact; otherwise this is a no-match.
-            evidence_rag = [r for r in evidence_rag if (r.get("similarity") or 0) >= VERY_STRONG_SIM]
-            if evidence_rag:
-                relaxations.append(f"No product in the results is named '{head}'; the options shown are the closest by description, not exact matches.")
-                spoken_notes.append("These are close matches, not exact ones.")
+            # Nothing is the requested kind of product (or a listed synonym of it). Similar products are NOT picks:
+            # a "fragrance-free dye catcher" was once recommended as a detergent because its similarity was high.
+            # They are listed on screen as the closest non-matches instead.
+            type_misses = evidence_rag[:3]
+            evidence_rag = []
+            relaxations.append(f"The search found no {head} that fits; the closest products are listed as non-matches.")
+            spoken_notes.append(f"I found no {head} that fits.")
     material = (constraints.get("material") or "").lower().strip()
     if material and is_target_surface(material, f"{constraints.get('product_type') or ''} {state.get('transcript', '')}"):
         material = ""      # "stainless steel cleaner": the surface it cleans, not what it is made of
@@ -875,7 +894,7 @@ def retriever_node(state: AgentState) -> dict:
             relaxations.remove(note)
             spoken_notes.remove(spoken)
     evidence_rag.sort(key=lambda r: not r["named"])
-    near_misses = [] if evidence_rag else (other_brand or rejected or [r for r in rag.values()])[:3]
+    near_misses = [] if evidence_rag else (other_brand or rejected or type_misses or [r for r in rag.values()])[:3]
 
     # --- 4. live comparison for the top catalog matches (only when planned)
     if plan.get("use_web") and web_ok and evidence_rag:
@@ -1237,6 +1256,13 @@ def _history_prices(history: list[dict] | None) -> set[float]:
     return out
 
 
+# A statement about the whole catalog, which the agent never sees: it sees search results.
+_CATALOG_WIDE = re.compile(r"\b(?:the|our|my|this) catalog (?:does not|doesn't|has no|lists no|contains no|shows no|carries no|"
+                           r"has nothing|does not (?:have|list|show|carry|contain))\b|\bnot (?:a|an|in the) catalog (?:item|product)\b|"
+                           r"\b(?:is|are) not in the catalog\b|\bthe only [\w\s'-]{1,40}? in the catalog\b|"
+                           r"\bno other [\w\s'-]{1,30}? in the catalog\b", re.I)
+
+
 def deterministic_checks(answer: dict, evidence: list[dict], constraints: dict, conflicts: list[dict],
                          known_prices: set[float] | None = None, price_check: bool = False) -> tuple[list[str], list[str]]:
     """-> (blocking issues, minor issues). These do not depend on any model."""
@@ -1278,6 +1304,10 @@ def deterministic_checks(answer: dict, evidence: list[dict], constraints: dict, 
             continue      # "10-star" is not a rating; "it is not rated 4.8" declines the figure
         if not any(abs(value - r) <= 0.051 for r in ratings):
             blocking.append(f"Rating '{m.group(0).strip()}' does not match any rating in the evidence.")
+    m = _CATALOG_WIDE.search(text)
+    if m and not _is_denied(text, m.start(), m.end()):
+        blocking.append(f"'{m.group(0)}' is a claim about the whole catalog; the evidence covers only this search. "
+                        "Say what the search found instead.")
     for m in _REVIEW_CLAIM.finditer(text):
         if review_sites and any(site.lower() in text.lower() for site in review_sites):
             break       # web review excerpts are in the evidence and the answer names their site
