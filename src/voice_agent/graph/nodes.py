@@ -1143,7 +1143,7 @@ def _rule_answer(state: AgentState) -> AnswerDraft:
     want = wanted_picks(state["intent"])
     picks = [Pick(doc_id=e["doc_id"], why=_template_why(e)) for e in ok[:want]]
     top = ok[0]
-    budget = f" under {_money(c['max_price'])}" if c.get("max_price") is not None else ""
+    budget = f" at or under {_money(c['max_price'])}" if c.get("max_price") is not None else ""      # the budget is inclusive
     n = len(picks)
     if top.get("budget_note"):      # a price lookup of a product that turns out to be over budget
         live = (top.get("live") or {}).get("price")
@@ -1221,7 +1221,7 @@ def _no_match_answer(state: AgentState) -> dict:
     what = c.get("product_type") or intent.get("search_query") or "that"
     limits = []
     if c.get("max_price") is not None:
-        limits.append(f"under {_money(c['max_price'])}")
+        limits.append(f"at or under {_money(c['max_price'])}")
     if c.get("min_price") is not None:
         limits.append(f"over {_money(c['min_price'])}")
     if c.get("brand"):
@@ -1604,7 +1604,7 @@ def finalize_node(state: AgentState) -> dict:
         add(EMBEDDED_INSTRUCTION_NOTE)
     if constraints.get("max_price") is not None:
         caveats = [c for c in caveats if not _BUDGET_NOTE.search(c)]
-        add(f"Budget applied: under {_money(constraints['max_price'])}"
+        add(f"Budget applied: at most {_money(constraints['max_price'])}"
             + (f" and over {_money(constraints['min_price'])}" if constraints.get("min_price") is not None else "") + ".")
     if state["plan"].get("use_web"):
         for r in recs:

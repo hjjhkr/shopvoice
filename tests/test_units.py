@@ -714,7 +714,7 @@ def test_no_match_sentence_names_every_requirement():
     from voice_agent.graph.nodes import _no_match_answer
     a = _no_match_answer({"intent": {"search_query": "laundry detergent", "constraints": {"product_type": "laundry detergent",
                           "max_price": 5, "preferences": ["fragrance-free"]}}, "near_misses": [], "transcript": "under $5, fragrance-free"})
-    assert a["spoken_summary"].startswith("I couldn't find a match for fragrance-free laundry detergent under $5.00 in my catalog search")
+    assert a["spoken_summary"].startswith("I couldn't find a match for fragrance-free laundry detergent at or under $5.00 in my catalog search")
 
 
 def test_title_beats_a_wrong_category():
