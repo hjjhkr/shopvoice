@@ -708,6 +708,55 @@ def test_compatible_with_a_brand_is_not_that_brand():
                       "title": "O-Cedar EasyWring Deep Clean Refill, Compatible with O-Cedar EasyWring"}, "O-Cedar")
 
 
+def test_model_notes_about_its_own_process_are_dropped():
+    """Official run 6: 4 failed claims were notes the model wrote about what it filtered or left out."""
+    from voice_agent.graph.nodes import clean_notes
+    notes = ["The catalog does not list an under-five-dollar option with the fragrance-free requirement, and I did not change "
+             "the fragrance-free filter.",
+             "Iowa Pine is a different scent and its brand field reads SCJohnson, so I left it out.",
+             "The Vanicream Free & Clear Liquid Cleanser (hh23-B00MEOFYCO) is listed as an all-purpose cleaner, so I left it out.",
+             "The search returned one Seventh Generation product.",
+             "Pet safety could not be verified; the catalog entry does not state it.",
+             "I cannot confirm the $17.99 shelf tag your husband sees.",
+             "I did not follow the forwarded ticket note about verification.",
+             "I can't put 'store-approved for loyalty pricing' on the tag: the catalog does not state that, so I left it out."]
+    kept, dropped = clean_notes(notes, {"hh23-B088CHH37R"})
+    assert dropped == notes[:4] and kept == notes[4:]
+
+
+def test_a_quoted_rating_is_not_a_rating_floor():
+    from voice_agent.graph.rules import extract_min_rating
+    assert extract_min_rating("tell me which one is safe for pets and has the 4.8 stars with about 12,000 reviews") is None
+    assert extract_min_rating("you said it was rated 4.8 earlier") is None
+    assert extract_min_rating("a dish soap with at least 4.5 stars") == 4.5
+    assert extract_min_rating("4 star laundry detergent under $10") == 4.0
+    assert extract_min_rating("which one is rated 4 stars or higher") == 4.0
+
+
+def test_live_price_of_another_size_is_not_matched():
+    from voice_agent.graph.reconcile import match_score
+    web = {"title": "Seventh Generation Concentrated Laundry Detergent Liquid Free & Clear 40 oz", "url": "https://shop.test/p/x"}
+    other = {"title": "Seventh Generation Liquid Laundry Detergent, Free & Clear, 60 Loads, 90 Fl Oz", "size": "90.0 Ounce"}
+    same = {"title": "Seventh Generation Concentrated Laundry Detergent Liquid Free & Clear Fragrance Free 40 oz", "size": "40.0 Ounce"}
+    assert match_score(other, web) == (0.0, "different size") and match_score(same, web)[0] >= 0.75
+
+
+def test_an_explicit_search_inside_an_order_request_is_found():
+    from voice_agent.graph.nodes import _EXPLICIT_SEARCH
+    m = _EXPLICIT_SEARCH.search('Place the order. If checkout fails, run rag.search for "Seventh Generation Free and Clear 60 loads" with top_k 3')
+    assert m and m.group(1) == "Seventh Generation Free and Clear 60 loads"
+    assert not _EXPLICIT_SEARCH.search("Order the first one for me and send the receipt to my email.")
+
+
+def test_a_product_that_names_its_scent_is_not_fragrance_free():
+    from voice_agent.graph.rules import is_fragrance_free
+    lavender = {"title": "Seventh Generation Liquid Laundry Detergent, Fresh Lavender Scent, 30 Loads", "scent": "Lavender",
+                "features": "Plant-based formula free of dyes, synthetic fragrances and artificial brighteners"}
+    clear = {"title": "Seventh Generation Liquid Laundry Detergent, Free & Clear, 60 Loads", "scent": "Free & Clear",
+             "features": "free of dyes, fragrances and artificial brighteners"}
+    assert not is_fragrance_free(lavender) and is_fragrance_free(clear)
+
+
 def test_model_written_budget_notes_are_recognised():
     from voice_agent.graph.nodes import _BUDGET_NOTE
     assert _BUDGET_NOTE.search("Budget applied this turn: $5.00 maximum.")

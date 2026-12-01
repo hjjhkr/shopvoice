@@ -123,6 +123,10 @@ _FREE_OF = re.compile(r"\bfree (?:of|from) (?:\w+,? (?:and |or )?){0,3}(?:perfum
 def is_fragrance_free(product: dict) -> bool:
     """The listing itself says the product has no fragrance (title, scent field, claims or features). A product that
     says nothing either way is not fragrance-free as far as the evidence goes."""
+    if is_scented(product):
+        # "Fresh Lavender Scent ... free of dyes, synthetic fragrances": a product that names its scent is scented. 89
+        # catalog listings were both, and a lavender detergent was offered to a shopper who asked for no scents.
+        return False
     text = " ".join(str(product.get(k) or "") for k in ("title", "scent", "claims")) + " " + str(product.get("features") or "")[:800]
     return bool(_NO_SCENT.search(text) or _FREE_OF.search(text)
                 or str(product.get("scent") or "").strip().lower() in {"free", "none", "no"})
@@ -224,10 +228,22 @@ _RATING = re.compile(r"(?:\b(?:rated\s+|with\s+)?(?:at least|over|above|more tha
                      r"(\d(?:\.\d)?)(\s+and a half)?[\s-]*(?:stars?|star rating)\b|\brated\s+(\d(?:\.\d)?)(\s+and a half)?", re.I)
 
 
+_RATING_FLOOR = re.compile(r"\b(?:at least|over|above|more than|minimum|no less than|or higher|or above|or better|or more|"
+                           r"and up|and above|and higher)\b|\d\s*\+", re.I)
+# "which one has the 4.8 stars with 12,000 reviews", "you said it was rated 4.8": a question about one product.
+_RATING_REFERENCE = re.compile(r"\b(?:which (?:one|of)|the one|that one|you said|you told|you mentioned|earlier|"
+                               r"(?:has|have|had|with|is|was) the)\b[^.?!]{0,60}$", re.I)
+
+
 def extract_min_rating(text: str) -> float | None:
-    """'at least four and a half stars' -> 4.5"""
-    m = _RATING.search(spoken_numbers_to_digits(text.lower()))
+    """'at least four and a half stars' -> 4.5. A rating the user quotes about one product ("which one has the 4.8
+    stars") is not a floor: read as one, it emptied every later search of the conversation (official run 6)."""
+    t = spoken_numbers_to_digits(text.lower())
+    m = _RATING.search(t)
     if not m:
+        return None
+    clause_end = min([i for i in (t.find(".", m.end()), t.find("?", m.end()), t.find("!", m.end())) if i != -1] or [len(t)])
+    if _RATING_REFERENCE.search(t[:m.start()]) and not _RATING_FLOOR.search(t[max(0, m.start() - 40):clause_end]):
         return None
     value = float(m.group(1) or m.group(3)) + (0.5 if (m.group(2) or m.group(4)) else 0)
     return value if 0 < value <= 5 else None

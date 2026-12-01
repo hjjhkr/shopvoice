@@ -35,6 +35,14 @@ _COUNT = re.compile(r"(\d+)\s*-?\s*(?:family\s+|mega\s+|double\s+|regular\s+|xl\
 _EQUIVALENT = re.compile(r"=\s*\d[^,;()]*")          # "8 Family Rolls = 20 Regular Rolls": the second figure restates the first
 
 
+_VOLUME = re.compile(r"(\d+(?:\.\d+)?)\s*-?\s*(?:fl\.?\s*|fluid\s+)?(?:oz|ounces?)\b", re.I)
+
+
+def volumes(title: str) -> set[float]:
+    """Sizes in ounces a title states ("40 oz", "90 Fl Oz", "46.5 Fluid Ounces")."""
+    return {float(n) for n in _VOLUME.findall(title or "")}
+
+
 def _tokens(text: str) -> set[str]:
     return {t for t in _TOKEN.findall((text or "").lower()) if t not in _NOISE and len(t) > 1}
 
@@ -63,6 +71,10 @@ def match_score(product: dict[str, Any], web: dict[str, Any]) -> tuple[float, st
     cat_counts, live_counts = pack_counts(product.get("title", "")), pack_counts(web.get("title", ""))
     if cat_counts and live_counts and cat_counts != live_counts:
         return 0.0, "different pack"     # a bundle, or another pack size of the same product
+    cat_sizes, live_sizes = volumes(f"{product.get('title', '')} {product.get('size') or ''}"), volumes(web.get("title", ""))
+    if cat_sizes and live_sizes and not cat_sizes & live_sizes:
+        # The 40 oz bottle's live price was shown on the 90 fl oz listing of the same detergent (official run 6).
+        return 0.0, "different size"
     return title_similarity(product.get("title", ""), web.get("title", "")), "title"
 
 

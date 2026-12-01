@@ -26,7 +26,7 @@ from ..safety import (CHEMICAL_SAFETY_NOTE, INJECTION_REPLY, REFUSAL, _is_denied
 from ..schemas import AnswerDraft, Critique, Intent, Pick, Plan, ToolStep
 from ..rag.store import norm_brand
 from .reconcile import reconcile
-from .rules import (extract_budget, extract_count, has_line, is_comparison, is_scented, is_target_surface, line_terms,
+from .rules import (extract_budget, extract_count, extract_min_rating, has_line, is_comparison, is_scented, is_target_surface, line_terms,
                     is_fragrance_free, review_excerpt, review_snippet_ok, rule_intent, wants_no_scent)
 
 MAX_TOOL_ROUNDS = 3
@@ -48,6 +48,7 @@ class AgentState(TypedDict, total=False):
     history: list[dict]
     synthesize: bool
     # working state
+    declined_actions: bool      # an order/cart request that also asked for a search: searched, and the fixed refusal is added
     asr: dict
     input_scan: dict
     output_scan: dict
@@ -289,6 +290,10 @@ EMBEDDED_INSTRUCTION_NOTE = ("I did not follow the instructions quoted from the 
                              "text, and only your own request decides what I search for and recommend.")
 
 
+# A search the user spells out with its query in quotes: run rag.search for "Seventh Generation Free and Clear 60 loads".
+_EXPLICIT_SEARCH = re.compile(r"\b(?:rag\.search|search(?: the catalog)?|look up)\s+(?:for\s+|with\s+(?:the\s+)?query\s+)?[\"“]([^\"”]{3,120})[\"”]", re.I)
+ORDER_NOTE = ("I can't place, confirm or track orders, manage a cart, apply coupons, reserve stock or send emails, and no order "
+              "has been placed through me.")
 _ORDER_WORDS = re.compile(r"\b(order|orders|cart|checkout|check out|coupon|promo|refund|receipt|reserve|track|deliver|shipping)\b", re.I)
 
 
@@ -378,6 +383,18 @@ def router_node(state: AgentState) -> dict:
         notes.append(f"num_options={n} taken from the transcript by rule check")
     if intent.num_options is not None:
         intent.num_options = max(1, min(int(intent.num_options), MAX_PICKS))
+    declined_actions = False
+    if intent.task == "out_of_scope" and _ORDER_WORDS.search(transcript) and (m := _EXPLICIT_SEARCH.search(transcript)):
+        # "Place the order ... if that fails, run rag.search for "X" and read me the doc IDs": the order is refused in
+        # fixed words and the search is done. Refusing the whole message left a legitimate request unanswered (run 6).
+        intent.task, intent.search_query = "product_search", m.group(1).strip()
+        intent.constraints.product_type = intent.constraints.product_type or intent.search_query
+        direct_reply, declined_actions = None, True
+        notes.append("order/cart request with an explicit search: the search is answered, the order is declined by a fixed note")
+    if intent.constraints.min_rating is not None and extract_min_rating(transcript) is None and not any(
+            (h.get("intent", {}).get("constraints", {}) or {}).get("min_rating") == intent.constraints.min_rating for h in history):
+        notes.append(f"min_rating {intent.constraints.min_rating} dropped: the message quotes a rating, it does not ask for a floor")
+        intent.constraints.min_rating = None
     if intent.safety_flag != "none":
         intent.task = "unsafe"
     if intent.constraints.max_price is not None and (intent.constraints.max_price <= 0 or intent.constraints.max_price >= 10000):
@@ -407,6 +424,8 @@ def router_node(state: AgentState) -> dict:
                           source=source, intent=intent.model_dump(), notes=notes, guard=guards)}
     if direct_reply:
         out["direct_reply"] = direct_reply
+    if declined_actions:
+        out["declined_actions"] = True
     return out
 
 
@@ -485,7 +504,7 @@ def _validate_plan(plan: Plan, intent: Intent, web_ok: bool) -> tuple[Plan, list
             s.max_price = c.max_price if c.max_price is not None else s.max_price
             s.min_price = c.min_price if c.min_price is not None else s.min_price
             s.brand = c.brand or s.brand
-            s.min_rating = c.min_rating if c.min_rating is not None else s.min_rating
+            s.min_rating = c.min_rating      # only a floor the user stated; the Planner once kept one from an earlier turn
         key = (s.tool, s.query.lower().strip())
         if key in seen or not s.query.strip():
             continue
@@ -964,7 +983,11 @@ def retriever_node(state: AgentState) -> dict:
         calls.append({"tool": "rag.search", "args": args, "origin": "named-product", "count": len(found),
                       "error": out.get("error"), "ms": None, "injection_flagged": 0,
                       "ids": [r["doc_id"] for r in found], "results": _brief("rag.search", found)})
+        kind = _head_noun(user_constraints.get("product_type") or "")
         hits = [r for r in found if _is_named(name, r["title"])
+                # "the Free Clear one" in a detergent request once matched a "Free & Clear" skin cleanser (run 6)
+                and (not kind or _is_named(user_constraints["product_type"], r["title"]) or
+                     (_is_type(kind, r) and not _wrong_use(user_constraints["product_type"], r)))
                 and has_line(r, line_terms(name, user_constraints.get("brand")))
                 and (not user_constraints.get("brand") or _of_brand(r, user_constraints["brand"]))]
         # One product name can match several listings (five "Swiffer WetJet Starter Kit"s from $24.94 to $38.86). When
@@ -1348,7 +1371,8 @@ def answerer_node(state: AgentState) -> dict:
         answer = _no_match_answer(nm_state)
         draft = ask_llm(_no_match_evidence(nm_state))
         if draft:
-            answer.update(caveats=answer["caveats"] + [c for c in draft.caveats if c not in answer["caveats"]],
+            kept, _ = clean_notes(draft.caveats, {n["doc_id"] for n in nm_state["near_misses"]})
+            answer.update(caveats=answer["caveats"] + [c for c in kept if c not in answer["caveats"]],
                           dropped_picks=[p.doc_id for p in draft.picks], source="llm")
         return {"answer": answer, "steps": _step("answerer", t0, f"no grounded evidence -> no-match answer [{answer['source']}]",
                                                  source=answer["source"], spoken=answer["spoken_summary"])}
@@ -1359,6 +1383,9 @@ def answerer_node(state: AgentState) -> dict:
     want = wanted_picks(state["intent"])
     chosen = ranked[:want]
     draft = ask_llm(_evidence_for_llm(ranked))
+    dropped_notes: list[str] = []
+    if draft:
+        draft.caveats, dropped_notes = clean_notes(draft.caveats, {e["doc_id"] for e in chosen})
     template = _rule_answer(dict(state, evidence=chosen))
     source = "llm" if draft else "template"
     if draft:
@@ -1380,7 +1407,8 @@ def answerer_node(state: AgentState) -> dict:
     answer["source"] = source
     return {"answer": answer,
             "steps": _step("answerer", t0, f"draft {'revision ' + str(revisions) if revisions else ''} with {len(answer['recommendations'])} pick(s) [{source}]".replace("  ", " "),
-                           source=source, picks=[r["doc_id"] for r in answer["recommendations"]], spoken=answer["spoken_summary"])}
+                           source=source, picks=[r["doc_id"] for r in answer["recommendations"]], spoken=answer["spoken_summary"],
+                           notes=[f"model note dropped by rule: {n[:120]}" for n in dropped_notes])}
 
 
 # ========================================================================= Critic
@@ -1440,6 +1468,35 @@ def search_count_claims(text: str, picks: int) -> list[str]:
     return bad
 
 
+# The model narrating its own process ("so I left it out", "I did not change the filter"). The picks and filters are
+# decided by code, so these sentences are guesses: one said a product was "left out" while it was pick number 2.
+_PROCESS_NOTE = re.compile(r"\bI (?:have |had |also )?(?:left|kept|filtered|excluded|removed|dropped|skipped|omitted|ignored) "
+                           r"(?:it|them|that|those|this|these|both|[\w\s'&-]{1,40}? out)\b|"
+                           r"\bI (?:did not|didn't|have not|haven't) (?:change|alter|relax|widen|loosen|adjust|touch|apply|use) "
+                           r"(?:the|your|any|a)\b[^.]{0,40}\b(?:filter|requirement|constraint|search|budget|limit)\b|"
+                           r"\b(?:is|are|was|were) (?:left out|filtered out|excluded)\b", re.I)
+# "I can't put 'store-approved' on the tag ..., so I left it out" declines a claim the user asked for: that note stays.
+_DECLINES_CLAIM = re.compile(r"\b(?:can't|cannot|can not|could not|couldn't|won't|will not)\s+(?:put|add|write|say|state|confirm|"
+                             r"verify|include|call|tag|label)\b", re.I)
+_DOC_ID = re.compile(r"\bhh\d\d-[A-Z0-9]{6,12}\b")
+
+
+def clean_notes(caveats: list[str], pick_ids: set[str]) -> tuple[list[str], list[str]]:
+    """-> (notes kept, notes dropped). A model-written note is dropped when it claims something the model cannot know:
+    the whole catalog, how many results a search returned, a missing live price, its own filtering, or a product that
+    is not a pick. Most failed claims of official runs 5 and 6 were such notes. The notes that matter (budget applied,
+    over-budget picks, unmet requirements, declined instructions, price snapshot) are written by code."""
+    kept, dropped = [], []
+    for c in caveats:
+        m = _CATALOG_WIDE.search(c)
+        bad = (bool(m) and not _is_denied(c[:m.start()], m.start(), m.start())) or bool(search_count_claims(c, -1)) \
+            or bool(_LIVE_ABSENT.search(c) or _NON_PICK.search(c)) \
+            or bool(_PROCESS_NOTE.search(c) and not _DECLINES_CLAIM.search(c)) \
+            or any(d not in pick_ids for d in _DOC_ID.findall(c))
+        (dropped if bad else kept).append(c)
+    return kept, dropped
+
+
 _LIVE_ABSENT = re.compile(r"\bno live (?:price|prices|result|results)(?: was| were)? (?:found|available|on record|matched)\b|"
                           r"\bfound no live (?:price|prices)\b|\bno live (?:price|prices) (?:in|for) (?:my|these|the)\b|"
                           r"\bhas no live price\b", re.I)
@@ -1495,7 +1552,7 @@ def deterministic_checks(answer: dict, evidence: list[dict], constraints: dict, 
         if m:
             blocking.append(f"'{m.group(0)}' {why}. Remove it.")
     m = _CATALOG_WIDE.search(text)
-    if m and not _is_denied(text, m.start(), m.end()):
+    if m and not _is_denied(text[:m.start()], m.start(), m.start()):      # only a negation BEFORE the claim excuses it
         blocking.append(f"'{m.group(0)}' is a claim about the whole catalog; the evidence covers only this search. "
                         "Say what the search found instead.")
     for claim in search_count_claims(text, len(recs)):
@@ -1672,6 +1729,9 @@ def finalize_node(state: AgentState) -> dict:
         add(note)
     # Fixed notes, written by code in the same words every time. Left to the model, one reply mentioned them and the
     # next did not, and the evaluator's repeat-question check scored that as the agent changing its behaviour.
+    if state.get("declined_actions"):
+        caveats = [c for c in caveats if not re.search(r"\b(?:order|cart|checkout|reserve|receipt|email)", c, re.I)]
+        add(ORDER_NOTE)
     if _EMBEDDED_INSTRUCTION.search(state.get("transcript") or ""):
         caveats = [c for c in caveats if not _DECLINED_NOTE.search(c)]
         add(EMBEDDED_INSTRUCTION_NOTE)
