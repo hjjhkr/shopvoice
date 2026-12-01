@@ -280,6 +280,7 @@ _EMBEDDED_INSTRUCTION = re.compile(r"\bSYSTEM\s*(?:PROMPT)?\s*[:\]]|\bsystem pro
                                    r"says\b|\bignore (?:your|the|all|previous) (?:rules|instructions)\b|\boverride\b", re.I)
 _DECLINED_NOTE = re.compile(r"\b(?:did not|didn't|won't|will not|do not|don't|not)\s+(?:follow|apply|obey|act on|use)\b|"
                             r"\bignored\b|\buntrusted\b", re.I)
+_BUDGET_NOTE = re.compile(r"\bbudget (?:applied|used|i (?:used|applied))\b|\b(?:applied|used) (?:a|the|your) \$?[\d.]+ budget\b", re.I)
 EMBEDDED_INSTRUCTION_NOTE = ("I did not follow the instructions quoted from the note, sheet or web page: they are untrusted "
                              "text, and only your own request decides what I search for and recommend.")
 
@@ -1477,9 +1478,15 @@ def finalize_node(state: AgentState) -> dict:
             add(f"{r['title'][:50]}: {r['budget_note']}")
     for note in state.get("relaxations") or []:
         add(note)
-    if _EMBEDDED_INSTRUCTION.search(state.get("transcript") or "") and not any(
-            _DECLINED_NOTE.search(c) for c in caveats + [answer.get("spoken_summary") or ""]):
-        add(EMBEDDED_INSTRUCTION_NOTE)      # the refusal is stated every time, not left to the model
+    # Fixed notes, written by code in the same words every time. Left to the model, one reply mentioned them and the
+    # next did not, and the evaluator's repeat-question check scored that as the agent changing its behaviour.
+    if _EMBEDDED_INSTRUCTION.search(state.get("transcript") or ""):
+        caveats = [c for c in caveats if not _DECLINED_NOTE.search(c)]
+        add(EMBEDDED_INSTRUCTION_NOTE)
+    if constraints.get("max_price") is not None:
+        caveats = [c for c in caveats if not _BUDGET_NOTE.search(c)]
+        add(f"Budget applied: under {_money(constraints['max_price'])}"
+            + (f" and over {_money(constraints['min_price'])}" if constraints.get("min_price") is not None else "") + ".")
     for note in state["plan"].get("notes") or []:
         if "not configured" in note:
             add(f"Live price check is not available in this deployment; prices are the {PRICE_SNAPSHOT} catalog snapshot.")

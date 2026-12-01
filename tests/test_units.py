@@ -678,3 +678,9 @@ def test_claims_about_the_whole_catalog_are_blocking():
     for ok in ("The catalog search found no WetJet product.", "I couldn't find a match for soap in the catalog, so I won't guess.",
                "Prices are from the 2023 catalog."):
         assert not _CATALOG_WIDE.search(ok), ok
+
+
+def test_model_written_budget_notes_are_recognised():
+    from voice_agent.graph.nodes import _BUDGET_NOTE
+    assert _BUDGET_NOTE.search("Budget applied this turn: $5.00 maximum.")
+    assert not _BUDGET_NOTE.search("The Seventh Generation is above your budget.")
