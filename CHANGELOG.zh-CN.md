@@ -6,6 +6,19 @@ ShopVoice 的改动记录，最新的在最前面。每条都附有对应的 Pul
 
 ---
 
+## 2026-11-30 · 同一个问题，同样的回答
+
+Pull Request [#23](https://github.com/hjjhkr/shopvoice/pull/23)。详见
+[eval/proofagent/IMPROVEMENTS.zh-CN.md](eval/proofagent/IMPROVEMENTS.zh-CN.md) 的问题 9 和 10。
+
+### 修复
+
+- **要求无香型时，只推荐商品信息里写明无香的商品。** 一款没提香味的洗衣液这次被推荐、下次又没有，评测把这算作助手不可靠，任务完成度从 87 降到 26。
+- **"未满足要求"的提示会用最终结果复查。** 找到 WetJet 套装时，不再显示"没有找到 WetJet 系列"。
+- **价格下限大于等于预算上限时会被忽略。**
+
+---
+
 ## 2026-11-30 · ProofAgent：从 SILVER 到 GOLD
 
 Pull Request [#22](https://github.com/hjjhkr/shopvoice/pull/22)。完整过程（包括退步的那一轮）记录在

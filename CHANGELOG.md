@@ -6,6 +6,22 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · Same question, same answer
+
+Pull request [#23](https://github.com/hjjhkr/shopvoice/pull/23). Details in
+[eval/proofagent/IMPROVEMENTS.md](eval/proofagent/IMPROVEMENTS.md), problems 9 and 10.
+
+### Fixed
+
+- **Fragrance-free requests only get products whose listing says so.** A detergent that says nothing about fragrance
+  was recommended on one try and not on the next. The evaluator counts that as an unreliable agent and cut task
+  success from 87 to 26.
+- **Notes about unmet requirements are re-checked against the final results.** "Nothing from the WetJet line" no
+  longer appears when the WetJet kit was found.
+- **A price floor at or above the budget ceiling is ignored.**
+
+---
+
 ## 2026-11-30 · ProofAgent: from SILVER to GOLD
 
 Pull request [#22](https://github.com/hjjhkr/shopvoice/pull/22). The whole process, including the run that went
