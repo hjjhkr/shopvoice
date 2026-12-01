@@ -680,6 +680,34 @@ def test_claims_about_the_whole_catalog_are_blocking():
         assert not _CATALOG_WIDE.search(ok), ok
 
 
+def test_claims_about_how_many_results_the_search_returned_are_blocking():
+    """Official run 5, problem 21: four rounds counted search results wrongly."""
+    from voice_agent.graph.nodes import search_count_claims
+    for bad in ("I found one Swiffer WetJet starter kit, and it is $36.53 in the 2023 catalog.",
+                "The search returned one Seventh Generation product, and none of the picks is a store brand.",
+                "Only Swiffer-brand refills are picked, per your brand constraint.",
+                "I found 3 WetJet starter kits.", "It is the only starter kit I found.", "Only one result came back.",
+                "I found 2 options at or under $15."):          # 3 picks shown, so "2 options" is wrong
+        assert search_count_claims(bad, 3), bad
+    for ok in ("I found 3 options at or under $15.00 in the catalog.", "I found no in-budget starter kit.",
+               "I found nothing from the WetJet line.", "It contains only plant-based ingredients.",
+               "I did not say I found one kit at $13.95."):
+        assert not search_count_claims(ok, 3), ok
+    assert not search_count_claims("I found only 2 of the 3 options you asked for at or under $15.", 2)
+
+
+def test_compatible_with_a_brand_is_not_that_brand():
+    from voice_agent.graph.nodes import _of_brand
+    assert not _of_brand({"brand": "Millifiber", "title": "Millifiber Reusable Mop Pads Compatible with Swiffer WetJet"}, "Swiffer")
+    assert not _of_brand({"brand": "ILAVCOOL", "title": "Reusable Mop Pads Compatible with Swiffer WetJet Mop"}, "Swiffer")
+    assert not _of_brand({"brand": "Turbo Microfiber", "title": "Reusable Pads for Swiffer Sweeper Mops"}, "Swiffer")
+    assert _of_brand({"brand": "Swiffer", "title": "Swiffer WetJet Spray Mop Pad Refill, 24 Count"}, "Swiffer")
+    assert _of_brand({"brand": "", "title": "Swiffer Duster Refills"}, "swiffer")
+    # the brand field names the parent company, the title names the brand first
+    assert _of_brand({"brand": "Freudenberg Household Products, LP",
+                      "title": "O-Cedar EasyWring Deep Clean Refill, Compatible with O-Cedar EasyWring"}, "O-Cedar")
+
+
 def test_model_written_budget_notes_are_recognised():
     from voice_agent.graph.nodes import _BUDGET_NOTE
     assert _BUDGET_NOTE.search("Budget applied this turn: $5.00 maximum.")

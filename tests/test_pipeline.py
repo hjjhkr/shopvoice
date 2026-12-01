@@ -103,6 +103,14 @@ def test_other_brands_are_not_offered_in_place_of_the_requested_brand(session):
     assert r["answer"]["recommendations"] == []
 
 
+def test_over_budget_product_line_shows_its_listings_not_one(session):
+    """Official run 5, problem 21: one of five WetJet starter kits was shown and the answer said "I found one"."""
+    r = session().run_text("Find me a Swiffer WetJet starter kit under fifteen dollars")
+    recs = r["answer"]["recommendations"]
+    assert len(recs) >= 2 and all("WetJet" in x["title"] and x["price"] > 15 for x in recs)
+    assert "above your $15.00 budget" in r["spoken_summary"] or "above" in r["spoken_summary"]
+
+
 def test_price_check_finds_an_over_budget_product(session):
     """Regression: a price lookup must not say 'not in the catalog' because the product is over budget."""
     r = session().run_text("What is the current price of the Seventh Generation free and clear laundry detergent? My budget is five dollars.")
