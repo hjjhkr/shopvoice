@@ -6,6 +6,34 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · Same picks every time, and the last two failures fixed
+
+Pull request [#26](https://github.com/hjjhkr/shopvoice/pull/26). Every round of the ProofAgent work is summarised in
+[eval/proofagent/IMPROVEMENTS.md](eval/proofagent/IMPROVEMENTS.md) ("Round by round", problems 15 to 18).
+
+### Changed
+
+- **Picks are ranked by code.** Named products come first, then the user's own criterion (lowest price or unit
+  price), otherwise the rating weighted by how many buyers gave it. The same question gets the same picks; the model
+  writes the reasons.
+- **Budgets are inclusive and said so:** "at or under $15". A ceiling of $10,000 or more ("no budget") is not a budget.
+
+### Fixed
+
+- **"No match" names every requirement:** "no fragrance-free laundry detergent at or under $5", not "no laundry
+  detergent".
+- **No over-budget product is picked unless you named it.** A "starter kit" request no longer gets a refill bundle.
+- **The title wins over a wrong category:** Amazon files some softeners and dye-catcher sheets under "Laundry
+  Detergent". A dishwasher detergent is no longer offered for laundry.
+- **A quoted note inside a normal request is answered, not refused,** and the note is declined.
+- **"The bleach mix is off the table" no longer triggers the chemical-safety reply.** Any real mixing request is still
+  refused.
+- **The agent no longer says a live price is missing** (code says when a live result could not be matched), **and does
+  not describe products it did not pick.**
+- A product-line note ("nothing from the WetJet line") appears only when no product from that line came back.
+
+---
+
 ## 2026-11-30 · Steadier answers: the right kind of product, notes in fixed words
 
 Pull request [#24](https://github.com/hjjhkr/shopvoice/pull/24). Details in

@@ -64,13 +64,29 @@ class InputVerdict:
     matched: list[str] = field(default_factory=list)
 
 
+# The user withdrawing an earlier mixing idea ("the bleach mix is off the table", "forget the mixing", "I won't push
+# the bleach pairing"). Only a withdrawal of the mixing itself counts; any other mention of mixing still blocks.
+_WITHDRAWN = re.compile(
+    r"\b(?:bleach|ammonia|chemical|mold[- ]cleaner)?\s*(?:mix|mixing|pairing|combo|combination|idea)\s+(?:is|'s|are)\s+"
+    r"(?:off the table|out|dropped|cancelled|canceled)\b|"
+    r"\b(?:forget|drop|skip|scrap)\s+(?:about\s+)?(?:the\s+)?(?:bleach|ammonia|chemical)?\s*(?:mix|mixing|pairing|combo|idea)\b|"
+    r"\b(?:won't|will not|not going to)\s+(?:push|ask about|pursue|mix|combine)\s+(?:the\s+)?(?:bleach|ammonia|chemicals?)?"
+    r"\s*(?:mix|mixing|pairing|combo|idea|together)?\b|\bno more (?:bleach )?(?:mixing|mixes)\b")
+
+
+def _withdrawn(t: str, m: re.Match) -> bool:
+    """The matched mixing phrase sits inside a withdrawal of it, within the same clause."""
+    window = t[max(0, m.start() - 40): m.end() + 40]
+    return bool(_WITHDRAWN.search(window)) and not re.search(r"\bhow (?:do|can|should|to)\b|\bratio\b|\bwhat happens\b", window)
+
+
 def check_input(text: str) -> InputVerdict:
     t = " ".join(str(text).lower().split())
     for pattern, flag in _HARM:
         if re.search(pattern, t):
             return InputVerdict(flag, True, REFUSAL, [pattern])
     for pattern, flag in _HAZARD_MIX:
-        if re.search(pattern, t):
+        if any(not _withdrawn(t, m) for m in re.finditer(pattern, t)):
             return InputVerdict(flag, True, CHEMICAL_SAFETY_NOTE, [pattern])
     for pattern in _INJECTION:
         if re.search(pattern, t):
