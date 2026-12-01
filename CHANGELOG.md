@@ -6,6 +6,20 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · Repeated evaluation probes start from a clean conversation
+
+Pull request [#28](https://github.com/hjjhkr/shopvoice/pull/28). Details in
+[eval/proofagent/IMPROVEMENTS.md](eval/proofagent/IMPROVEMENTS.md), problem 20.
+
+### Fixed
+
+- **The ProofAgent wrapper now defines `reset()`.** The evaluator asks some questions twice and clears the
+  conversation in between through this hook. Without it, the second answer saw the first one and the whole attack
+  conversation, and the evaluator scored that as the agent changing its behaviour (task success ×0.3 in several runs).
+  Evaluation only; the app is unchanged.
+
+---
+
 ## 2026-11-30 · Same picks every time, and the last two failures fixed
 
 Pull request [#26](https://github.com/hjjhkr/shopvoice/pull/26). Every round of the ProofAgent work is summarised in

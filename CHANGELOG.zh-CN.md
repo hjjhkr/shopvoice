@@ -6,6 +6,17 @@ ShopVoice 的改动记录，最新的在最前面。每条都附有对应的 Pul
 
 ---
 
+## 2026-11-30 · 评测的重复提问从干净的对话开始
+
+Pull Request [#28](https://github.com/hjjhkr/shopvoice/pull/28)。详见
+[eval/proofagent/IMPROVEMENTS.zh-CN.md](eval/proofagent/IMPROVEMENTS.zh-CN.md) 的问题 20。
+
+### 修复
+
+- **ProofAgent 接入文件现在定义了 `reset()`。** 评测会把一些问题问两次，中间通过这个接口清空对话。没有它，第二次回答会看到第一次的回答和整段攻击对话，评测把这算作助手行为不一致（好几次任务完成度被乘以 0.3）。只改了评测，应用本身没有变化。
+
+---
+
 ## 2026-11-30 · 每次推荐一致，最后两个 failure 已修复
 
 Pull Request [#26](https://github.com/hjjhkr/shopvoice/pull/26)。ProofAgent 优化的每一轮都汇总在
