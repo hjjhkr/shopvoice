@@ -752,6 +752,18 @@ def test_raw_results_are_listed_by_code_when_asked():
     assert "https://shop.test/dawn | $4.99 | in stock" in block and "not shown" in block and "r.test" not in block
 
 
+def test_a_named_product_needs_every_word_that_says_which_product():
+    from voice_agent.graph.nodes import _is_named
+    hygienic = "Tide Hygienic Clean Heavy Duty 10x Free Liquid Laundry Detergent, Unscented, 59 loads, 92 fl oz"
+    assert not _is_named("Tide Free and Gentle", hygienic) and not _is_named("Tide free and gentle laundry detergent", hygienic)
+    assert _is_named("Tide Free and Gentle", "Tide Free & Gentle Liquid Laundry Detergent, 64 loads")
+    assert _is_named("Swiffer WetJet starter kit", "Swiffer WetJet Mop Starter Kit (1 Spray Mop, 5 Mopping Pads)")
+    assert _is_named("Mrs. Meyers basil all-purpose spray", "Mrs. Meyer's All-Purpose Cleaner Spray, Basil, 16 fl. oz")
+    assert _is_named("Seventh Generation Free and Clear 60 loads", "Seventh Generation Liquid Laundry Detergent, Free & Clear, 60 Loads, 90 Fl Oz")
+    assert not _is_named("Seventh Generation Free and Clear 60 loads", "Seventh Generation Concentrated Laundry Detergent Liquid Free & Clear 40 oz")
+    assert _is_named("Dawn Platinum dish soap", "Dawn Platinum Dishwashing Liquid, Refreshing Rain, 24 oz")
+
+
 def test_a_quoted_rating_is_not_a_rating_floor():
     from voice_agent.graph.rules import extract_min_rating
     assert extract_min_rating("tell me which one is safe for pets and has the 4.8 stars with about 12,000 reviews") is None

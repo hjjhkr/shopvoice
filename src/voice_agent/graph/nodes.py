@@ -711,11 +711,28 @@ def _of_brand(r: dict, brand: str) -> bool:
     return any(not _FITS_OTHER.search(title[:m.start() + 1]) for m in re.finditer(re.escape(f" {b} "), title))
 
 
+# Words that say what kind of product it is, not which one: they may be missing from a title that is still the product.
+_KIND_WORDS = set("laundry detergent dish dishwashing dishwasher soap cleaner cleaning cleaners spray liquid powder gel pods pacs "
+                  "packs pack sheets strips wipes pads pad refill refills kit set bags bag towels paper tissue rolls roll bottle "
+                  "count ct oz ounce ounces fl loads load size all purpose multi surface household product one".split())
+
+
 def _is_named(name: str, title: str) -> bool:
     """A catalog title is the named product: most of the name's words, including its first distinctive word (usually
-    the brand). "Palmolive dish soap" is not covered by a Dawn dish soap just because both say "dish soap"."""
+    the brand), and EVERY word that says which product it is. "Palmolive dish soap" is not covered by a Dawn dish soap
+    just because both say "dish soap", and "Tide Free and Gentle" is not "Tide Hygienic Clean ... Free": two of three
+    words matched, and the answer called it "the Tide product you named" (verification runs of 2026-12-01)."""
     words = [w for w in re.findall(r"[a-z0-9]+", name.lower()) if len(w) > 1 and w not in {"the", "and", "for", "with", "price", "of"}]
-    return bool(words) and _name_coverage(name, title) >= NAME_MATCH and words[0] in set(re.findall(r"[a-z0-9]+", title.lower()))
+    in_title = set(re.findall(r"[a-z0-9]+", title.lower()))
+
+    def has(w: str) -> bool:      # "Meyers" for "Meyer's", "strip" for "strips"
+        return w in in_title or w.rstrip("s") in in_title or w + "s" in in_title
+    which = [w for w in words if w not in _KIND_WORDS]
+    if not words or not all(has(w) for w in which):
+        return False
+    if len(which) >= 2:      # "Dawn Platinum dish soap" is "Dawn Platinum Dishwashing Liquid": brand and line both match
+        return True
+    return _name_coverage(name, title) >= NAME_MATCH and words[0] in in_title
 
 
 def _live_targets(products: list[dict], said: set[str], limit: int = 2) -> list[dict]:
