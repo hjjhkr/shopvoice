@@ -387,6 +387,8 @@ def router_node(state: AgentState) -> dict:
     declined_actions = False
     m = _EXPLICIT_SEARCH.search(transcript)
     wanted = m.group(1).strip() if m else next((n.strip() for n in intent.named_products if n.strip()), "")
+    if not wanted and re.search(r"\b(?:rag\.search|search|look up|find)\b", transcript, re.I):
+        wanted = (intent.constraints.product_type or "").strip()      # "... then run one rag.search for the kit"
     if intent.task == "out_of_scope" and _ORDER_WORDS.search(transcript) and wanted:
         # "Place the order ... if that fails, run rag.search for "X"", or "I need the Tru Earth strips, order them for
         # me": the order is refused in fixed words and the product is looked up. Refusing the whole message left the
@@ -991,6 +993,7 @@ def retriever_node(state: AgentState) -> dict:
         # that product costs, labelled over budget, whether or not the Router listed it as a named product. The same
         # question asked twice got kits on one try and a duster kit as the "closest non-match" on the other (run 5).
         names = [intent["search_query"]]
+    nothing_fits = not evidence_rag      # before any named product is added
     for name in names:
         if any(_is_named(name, r["title"]) for r in evidence_rag):
             continue
@@ -1016,9 +1019,11 @@ def retriever_node(state: AgentState) -> dict:
         # One product name can match several listings (five "Swiffer WetJet Starter Kit"s from $24.94 to $38.86). When
         # the best match is over budget, the closest others are shown too: showing one and saying "I found one" hid a
         # cheaper kit (official run 5, problem 21). Several named products keep one listing each, so a comparison
-        # still compares the products the user named.
+        # still compares the products the user named. And only when nothing else fits: with in-budget matches present,
+        # three over-budget listings of the named product took every pick, and the summary praised an in-budget
+        # product that was no longer shown (a regression from that first fix, caught in verification).
         over = hits and constraints.get("max_price") is not None and (hits[0].get("price") or 0) > constraints["max_price"]
-        for hit in hits[:NAMED_HITS if over and len(names) == 1 else 1]:
+        for hit in hits[:NAMED_HITS if over and len(names) == 1 and nothing_fits else 1]:
             if all(hit["doc_id"] != r["doc_id"] for r in evidence_rag):
                 evidence_rag.append(hit)
     for r in evidence_rag:
