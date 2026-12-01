@@ -26,7 +26,7 @@ from ..safety import (CHEMICAL_SAFETY_NOTE, INJECTION_REPLY, REFUSAL, _is_denied
 from ..schemas import AnswerDraft, Critique, Intent, Pick, Plan, ToolStep
 from .reconcile import reconcile
 from .rules import (extract_budget, extract_count, has_line, is_comparison, is_scented, is_target_surface, line_terms,
-                    review_excerpt, review_snippet_ok, rule_intent, wants_no_scent)
+                    is_fragrance_free, review_excerpt, review_snippet_ok, rule_intent, wants_no_scent)
 
 MAX_TOOL_ROUNDS = 3
 MAX_TOOL_CALLS = 8
@@ -364,6 +364,10 @@ def router_node(state: AgentState) -> dict:
         intent.task = "unsafe"
     if intent.constraints.max_price is not None and intent.constraints.max_price <= 0:
         intent.constraints.max_price = None
+    c = intent.constraints
+    if c.min_price is not None and c.max_price is not None and c.min_price >= c.max_price:
+        notes.append(f"min_price {c.min_price} dropped: not below max_price {c.max_price}")
+        c.min_price = None
 
     guards = []
     if soft:
@@ -800,7 +804,9 @@ def retriever_node(state: AgentState) -> dict:
     # never recommended in place of a match; when none passes, the closest are listed on screen as non-matches.
     rejected: list[dict] = []
 
-    def require(keep: list[dict], note: str, spoken: str) -> None:
+    unmet: list[tuple[str, str, Any]] = []      # (note, spoken note, test): re-checked after the named-product lookup
+
+    def require(keep: list[dict], note: str, spoken: str, test: Any) -> None:
         nonlocal evidence_rag
         if len(keep) == len(evidence_rag):
             return
@@ -809,24 +815,29 @@ def retriever_node(state: AgentState) -> dict:
         if not keep:
             relaxations.append(note)
             spoken_notes.append(spoken)
+            unmet.append((note, spoken, test))
 
     floor = constraints.get("min_rating")
     if floor is not None and evidence_rag:
-        require([r for r in evidence_rag if r.get("rating") is not None and r["rating"] >= floor],
+        def rated(r: dict) -> bool:
+            return r.get("rating") is not None and r["rating"] >= floor
+        require([r for r in evidence_rag if rated(r)],
                 f"The search found no match rated {floor:g} stars or higher. Lower-rated products are not recommended in their "
                 "place; the closest are listed as non-matches.",
-                f"Nothing is rated {floor:g} stars or higher. Should I lower the rating bar?")
+                f"Nothing is rated {floor:g} stars or higher. Should I lower the rating bar?", rated)
     line = line_terms(constraints.get("product_type") or "", constraints.get("brand"))
     if line and evidence_rag:
         require([r for r in evidence_rag if has_line(r, line)],
                 f"The search found no product from the {' '.join(line)} line. Products of other lines are not recommended in "
                 "its place; the closest are listed as non-matches.",
-                f"I found nothing from the {' '.join(line)} line.")
+                f"I found nothing from the {' '.join(line)} line.", lambda r: has_line(r, line))
     if wants_no_scent(constraints, state.get("transcript") or "") and evidence_rag:
-        require([r for r in evidence_rag if not is_scented(r)],
+        # Only a listing that SAYS fragrance-free counts: "Tide Laundry Powder, 1.4 oz" says nothing, and picking it on
+        # one try and not on the next made the agent volatile (task_success x0.3 in the official run of 2de77fb).
+        require([r for r in evidence_rag if is_fragrance_free(r)],
                 "None of the matches found is listed as fragrance-free. Scented products are not recommended in their "
                 "place; the closest are listed as non-matches.",
-                "None of them is listed as fragrance-free.")
+                "None of them is listed as fragrance-free.", is_fragrance_free)
     evidence_rag = evidence_rag[:max(6, want + 1)]
 
     # --- 3c. products the user names are looked up on their own, WITHOUT the budget filter, and shown next to
@@ -859,6 +870,10 @@ def retriever_node(state: AgentState) -> dict:
         r["named"] = any(_is_named(n, r["title"]) for n in names)
     if brand_note and any(constraints["brand"].lower() in f"{r.get('brand') or ''} {r['title']}".lower() for r in evidence_rag):
         relaxations.remove(brand_note)      # a later lookup found that brand after all: the note would contradict the picks
+    for note, spoken, test in unmet:        # the same for every hard requirement a named product turned out to meet
+        if any(test(r) for r in evidence_rag):
+            relaxations.remove(note)
+            spoken_notes.remove(spoken)
     evidence_rag.sort(key=lambda r: not r["named"])
     near_misses = [] if evidence_rag else (other_brand or rejected or [r for r in rag.values()])[:3]
 

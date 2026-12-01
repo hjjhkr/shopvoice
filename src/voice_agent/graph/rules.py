@@ -117,6 +117,17 @@ def wants_no_scent(constraints: dict, transcript: str = "") -> bool:
     return bool(_NO_SCENT.search(text))
 
 
+_FREE_OF = re.compile(r"\bfree (?:of|from) (?:\w+,? (?:and |or )?){0,3}(?:perfumes?|fragrances?|scents?)\b", re.I)
+
+
+def is_fragrance_free(product: dict) -> bool:
+    """The listing itself says the product has no fragrance (title, scent field, claims or features). A product that
+    says nothing either way is not fragrance-free as far as the evidence goes."""
+    text = " ".join(str(product.get(k) or "") for k in ("title", "scent", "claims")) + " " + str(product.get("features") or "")[:800]
+    return bool(_NO_SCENT.search(text) or _FREE_OF.search(text)
+                or str(product.get("scent") or "").strip().lower() in {"free", "none", "no"})
+
+
 def is_scented(product: dict) -> bool:
     """A product whose title or scent field names a scent, unless it is also labelled fragrance-free."""
     scent = str(product.get("scent") or "")
