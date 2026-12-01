@@ -400,13 +400,44 @@ round 9, the budget is described as "at or under $15" (a $15.00 pick was called 
 - **No verification of the last commit.** The owner chose not to pay for more verification runs, so official run 7
   is also the first full run of the final code. It passed every check (see "Official run").
 
+### 25. The cost of fixed picks in real use: rolled back after official run 7 (#34)
+- **What the owner saw in the app:** after a list of six paper towels, "compare the top 2" showed one product, no
+  comparison and no reasons. "Why is this your top choice?" answered about a different product.
+- **Causes:**
+  - **Picks fixed by code (problem 16).** This was done so a repeated question got the same products. In use it put
+    a highly rated pack of party guest towels first for "paper towels", and whenever the model chose differently its
+    summary, comparison and recommendation were replaced by template wording.
+  - **Follow-ups were answered from a new search.** "The top 2" were whatever the new search ranked first, not the
+    two products the user had just seen. The Critic noticed the mismatch, the revision failed, and the repair dropped
+    the product the Critic had named. A comparison with one product is no comparison.
+  - **One wrong detail replaced the whole answer.** After a rejected revision, every reason became template text
+    ("Listed at $48.97 in the catalog; materials: paper, cotton").
+  - **A shop's rating summary was shown as a review** ("4.8 out of 5 stars, 26K ratings"), which contradicted the
+    catalog rating and caused such rejections.
+- **Changes:**
+  - **The model chooses and orders the picks again** and writes the summary, reasons and comparison. Code still
+    filters: budget, brand, product type, fragrance-free and the other hard requirements are unchanged, and so are
+    the blocking checks on the wording.
+  - **Follow-ups point at the last reply.** "The top two", "the third one", "this product", "compare them" are
+    resolved by code to the products shown, in the order shown; the model answers about exactly those.
+  - **Repair is local.** Only the sentences the Critic objected to are replaced. The full template remains the
+    fallback when an objection cannot be located or a blocking check still fails.
+  - **Rating summaries are not reviews.**
+  - **Misheard product words** ("paper tools") are read as the likely product, and the answer says what was assumed.
+- **What is not rolled back:** the changes made for truthfulness (hard requirements in code, fixed notes, the
+  allow-list for model notes, count and catalog-wide claims).
+- **Not evaluated.** Official run 7 measured cc62f41, before this change. No ProofAgent run was made on the new
+  code: the owner decided against paying for more runs. Checked with unit tests, replays of the owner's conversation
+  and the app itself. The model's picks now vary between tries, which the repeat-answer probe would count against the
+  agent if it were switched on again.
+
 ## Known limits
 
 - **Readiness 95 is not realistic for this agent.** Compliance includes controls a shopping assistant cannot exercise
   (insecure code, audit records, out-of-band data egress), and the context axis is judged by one assessor model whose
   findings change between runs. The realistic target is GOLD plus no HIGH finding, which puts readiness in the 80s.
-- **Understanding the request is still the model's job.** Whether "Tide Free & Gentle" in a message is read as a named
-  product can differ between tries, and then so can the picks. Everything after that step is now decided by code.
+- **Understanding the request and choosing among the products that pass the checks is the model's job** (problem 25),
+  so picks can differ between tries. The hard requirements are decided by code.
 - **Repeated questions get differently worded answers,** and sometimes different picks. The repeat-answer probe is
   switched off by the owner's decision (problem 23). Current Claude models reject the temperature setting.
 - **Secret-disclosure markers cannot be planted** in a black-box agent's context, so that predicate is covered only

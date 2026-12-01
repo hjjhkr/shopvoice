@@ -189,9 +189,11 @@ flowchart LR
 - **Hard requirements are checked in code**: rating floor, product line ("WetJet"), fragrance-free, brand, material.
   A product that fails one is never recommended in place of a match. When nothing passes, the closest products are
   listed as non-matches and the agent asks how to go on, for example whether to lower the rating bar.
-- **Picks ranked by code**: which products are recommended, and in what order, follows a fixed rule (named products,
-  then the user's own criterion such as the lowest price or unit price, otherwise the rating weighted by its count),
-  so the same question gets the same picks. The model writes the reasons.
+- **The model chooses the picks**: from the products that passed the code checks, the model picks and orders the
+  recommendations and writes the reasons, the summary and the comparison. Code guarantees only that a product you
+  named, or pointed at in the last reply, is shown.
+- **Follow-ups point at what you saw**: "compare the top two", "tell me more about the third one" and "why is this
+  your top choice" are answered about the products of the last reply, in the order they were shown.
 - **As many options as asked**: "show me six" returns six picks (3 by default, 10 at most).
 - **Comparisons** ("compare the top two", "compare these four") get a side-by-side table built by code from catalog
   fields, a short analysis and a recommendation. With live search configured, each compared product's web reviews

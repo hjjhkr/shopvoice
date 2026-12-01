@@ -26,7 +26,7 @@ from ..safety import (CHEMICAL_SAFETY_NOTE, INJECTION_REPLY, REFUSAL, _is_denied
 from ..schemas import AnswerDraft, Critique, Intent, Pick, Plan, ToolStep
 from ..rag.store import norm_brand
 from .reconcile import reconcile
-from .rules import (budget_unsure, extract_budget, extract_count, extract_min_rating, has_line, is_comparison, is_scented, is_target_surface, line_terms,
+from .rules import (budget_unsure, extract_budget, extract_count, extract_min_rating, has_line, is_comparison, is_scented, is_target_surface, line_terms, referred_products,
                     is_fragrance_free, review_excerpt, review_snippet_ok, rule_intent, wants_no_scent)
 
 MAX_TOOL_ROUNDS = 3
@@ -1035,6 +1035,34 @@ def retriever_node(state: AgentState) -> dict:
             relaxations.remove(note)
             spoken_notes.remove(spoken)
     evidence_rag.sort(key=lambda r: not r["named"])
+
+    # --- 3d. products of the last reply that this message points at ("compare the top two", "why is this one your
+    # top choice"). The answer is about the products the user saw, in the order shown. A fresh search alone returned
+    # other products or another order, and "compare the top 2" then compared something else or fell back to one product.
+    compare = is_comparison(intent.get("task"), state.get("transcript") or "")
+    last = next((h for h in reversed(state.get("history") or []) if h.get("shown")), None)
+    pinned: list[dict] = []
+    if (last and (compare or intent.get("task") in ("product_question", "price_availability_check"))
+            and not [n for n in intent.get("named_products") or [] if n and n.strip()]
+            and _head_noun(user_constraints.get("product_type") or "") in
+            (None, _head_noun(((last.get("intent") or {}).get("constraints") or {}).get("product_type") or ""))):
+        for p in referred_products(state.get("transcript") or "", last["shown"], compare):
+            hit = next((r for r in evidence_rag if r["doc_id"] == p["doc_id"]), None) or rag.get(p["doc_id"])
+            if hit is None and len(calls) < MAX_TOOL_CALLS:
+                args = {"query": p["title"][:200], "top_k": 5}
+                out = client.call_tool("rag.search", args)
+                found = out.get("results", []) or []
+                calls.append({"tool": "rag.search", "args": args, "origin": "shown-earlier", "count": len(found),
+                              "error": out.get("error"), "ms": None, "injection_flagged": 0,
+                              "ids": [r["doc_id"] for r in found], "results": _brief("rag.search", found)})
+                hit = next((r for r in found if r["doc_id"] == p["doc_id"]), None)
+            if hit is not None:
+                hit["named"], hit["referred_rank"] = True, len(pinned)
+                pinned.append(hit)
+    if pinned:
+        evidence_rag = pinned + [r for r in evidence_rag if all(r["doc_id"] != q["doc_id"] for q in pinned)]
+        if compare and not intent.get("num_options"):
+            intent = dict(intent, num_options=max(2, len(pinned)))      # "compare them": every product pointed at
     near_misses = [] if evidence_rag else (other_brand or rejected or type_misses or [r for r in rag.values()])[:3]
 
     # --- 4. live comparison for the top catalog matches (only when planned)
@@ -1060,7 +1088,6 @@ def retriever_node(state: AgentState) -> dict:
 
     # --- 5. comparisons: what reviewers say online about each compared product, looked up in parallel. Kept apart
     # from the catalog facts and from live prices; the Answerer may cite them as opinions, naming the site.
-    compare = is_comparison(intent.get("task"), state.get("transcript") or "")
     review_count = 0
     if compare and web_ok and len(evidence) >= 2 and os.environ.get("WEB_REVIEWS", "1") != "0":
         targets = evidence[:min(want, REVIEW_PRODUCTS)]
@@ -1118,6 +1145,7 @@ def retriever_node(state: AgentState) -> dict:
                + (f"; {len(pa_events)} ProofAgent MCP check(s)" if pa_events else "")
                + (f"; {review_count} web review excerpt(s) for the comparison" if compare and web_ok else ""))
     return {"tool_calls": calls, "evidence": evidence, "near_misses": near_misses, "live_results": unmatched, "compare": compare,
+            "intent": intent,
             "conflicts": conflicts, "relaxations": relaxations, "spoken_notes": spoken_notes,
             "steps": _step("retriever", t0, summary, mode=mode, calls=calls, conflicts=conflicts, errors=errors,
                            relaxations=relaxations, guard=guards,
@@ -1144,7 +1172,9 @@ def _evidence_for_llm(evidence: list[dict]) -> str:
                 row["live"]["other_offers"] = [{"price": o["price"], "shop": o["domain"]} for o in offers if o["url"] != e["live"].get("url")][:4]
         if e.get("budget_note"):
             row["budget_note"] = e["budget_note"]
-        if e.get("named"):
+        if e.get("referred_rank") is not None:      # pointed at, not named: "because you named it" is not a reason
+            row["shown_in_last_reply_position"] = e["referred_rank"] + 1
+        elif e.get("named"):
             row["named_by_user"] = True
         if e.get("web_reviews"):
             row["web_reviews"] = e["web_reviews"]
@@ -1189,7 +1219,8 @@ _PER_UNIT = re.compile(r"\b(?:per ounce|per oz|per fluid ounce|unit price|per co
 
 
 def rank_evidence(evidence: list[dict], transcript: str) -> list[dict]:
-    """The products that may be recommended, best first, by a fixed rule so the same question gets the same picks.
+    """The products that may be recommended, in a default order. The Answerer LLM chooses and orders the picks; this
+    order is what it is shown, and what the template answer uses when no LLM answer is available.
 
     Over-budget products are left out unless the user named them. Named products come first; then the user's own
     criterion when they gave one (unit price, or the lowest price); otherwise the rating, weighted by how many buyers
@@ -1206,7 +1237,7 @@ def rank_evidence(evidence: list[dict], transcript: str) -> list[dict]:
             k = e["price"] if e.get("price") is not None else 1e9
         else:      # the weighted rating: independent of how the search query was worded, so repeat questions agree
             k = -quality(e)
-        return (not e.get("named"), k, e["doc_id"])
+        return (not e.get("named"), e.get("referred_rank", 99), k, e["doc_id"])
 
     return sorted([e for e in evidence if e.get("named") or not e.get("budget_note")], key=key)
 
@@ -1405,31 +1436,38 @@ def answerer_node(state: AgentState) -> dict:
         return {"answer": answer, "steps": _step("answerer", t0, f"no grounded evidence -> no-match answer [{answer['source']}]",
                                                  source=answer["source"], spoken=answer["spoken_summary"])}
 
-    # The picks and their order are decided by code (rank_evidence), so the same question gets the same products. The
-    # LLM sees the ranked products, writes the reasons, caveats and summary; where it picked differently, the template
-    # wording is used for that part instead.
+    # The LLM chooses the picks and their order from the products that passed the code checks, and writes the summary,
+    # reasons and comparison. (For a while the order was fixed by code so that a repeated question got the same picks;
+    # that put a highly rated party towel first for "paper towels" and replaced the model's wording with a template
+    # whenever it disagreed. Identical picks for a repeated question are not a goal.) Two things stay with the code:
+    # a product the user pointed at in the last reply is always shown, in the order it was shown; and a product the
+    # user named is not left out.
     want = wanted_picks(state["intent"])
-    chosen = ranked[:want]
     draft = ask_llm(_evidence_for_llm(ranked))
+    template = _rule_answer(dict(state, evidence=ranked))
+    by_id = {e["doc_id"]: e for e in ranked}
+    llm_ids = list(dict.fromkeys(d for d in (p.doc_id.strip().strip("[]") for p in draft.picks) if d in by_id)) if draft else []
     dropped_notes: list[str] = []
-    if draft:
-        draft.caveats, dropped_notes = clean_notes(draft.caveats, {e["doc_id"] for e in chosen})
-    template = _rule_answer(dict(state, evidence=chosen))
-    source = "llm" if draft else "template"
-    if draft:
+    source = "llm" if llm_ids else "template"
+    if llm_ids:
         why = {p.doc_id.strip().strip("[]"): p.why for p in draft.picks}
-        llm_ids = [p.doc_id.strip().strip("[]") for p in draft.picks]
-        same_top = bool(llm_ids) and llm_ids[0] == chosen[0]["doc_id"] and len(llm_ids) == len(chosen)
-        same_set = set(llm_ids[:want]) == {e["doc_id"] for e in chosen}
+        must = [e["doc_id"] for e in ranked if e.get("referred_rank") is not None]
+        if not must and not any(by_id[d].get("named") for d in llm_ids):
+            must = [e["doc_id"] for e in ranked if e.get("named")][:1]
+        if set(must) <= set(llm_ids[:want]):
+            ids = llm_ids[:want]                 # the model's own order, e.g. the one it recommends first in a comparison
+        else:
+            ids = (must + [d for d in llm_ids if d not in must])[:want]
+        draft.caveats, dropped_notes = clean_notes(draft.caveats, set(ids))
+        own_top, own_set = ids[0] == llm_ids[0], set(ids) == set(llm_ids[:want])
         final = AnswerDraft(
-            picks=[Pick(doc_id=e["doc_id"], why=_template_why(e) if not why.get(e["doc_id"]) or
-                        (_SAYS_NAMED.search(why[e["doc_id"]]) and not e.get("named")) else why[e["doc_id"]]) for e in chosen],
-            spoken_summary=draft.spoken_summary if same_top else template.spoken_summary,
+            picks=[Pick(doc_id=d, why=_template_why(by_id[d]) if not (why.get(d) or "").strip() or
+                        (_SAYS_NAMED.search(why[d]) and not by_id[d].get("named")) else why[d]) for d in ids],
+            spoken_summary=draft.spoken_summary if own_top else template.spoken_summary,
             caveats=draft.caveats, follow_up_question=draft.follow_up_question or template.follow_up_question,
-            comparison=draft.comparison if same_set else template.comparison,
-            recommendation=draft.recommendation if same_set else template.recommendation)
-        if not (same_top and same_set):
-            source = "llm (picks ranked by code)"
+            comparison=draft.comparison if own_set else [], recommendation=draft.recommendation if own_set else "")
+        if not (own_top and own_set):
+            source = "llm (pointed-at or named product added by code)"
     else:
         final = template
     answer = _hydrate(final, evidence, want)
@@ -1739,6 +1777,46 @@ def _trim_spoken(text: str, limit: int = MAX_SPOKEN_WORDS) -> str:
     return " ".join(kept) if kept else " ".join(text.split()[:limit]).rstrip(",;:") + "."
 
 
+# "The draft does not mention the conflict": the subject is the answer, not the evidence ("the evidence never mentions ants"
+# is an unsupported claim in the draft, and is located by its quote or not at all).
+_OMISSION = re.compile(r"\b(?:draft|answer|reply|summary|caveats?|notes?|comparison|recommendation|user)\b"
+                       r"(?:(?!\b(?:the|its|their) (?:evidence|listing|title|features)\b)[^.]){0,140}?"
+                       r"\b(?:do(?:es)? not|did not|never|fails? to|without|is not|silently)\b[^.]{0,30}?"
+                       r"(?:mention|report|say|state|tell|told|note|flag|disclos|explain|acknowledg|uses? one value)", re.I)
+
+
+def _partial_repair(draft: dict, template: dict, issues: list[str]) -> dict | None:
+    """The template answer with the draft's own wording put back wherever the Critic did not object to it. None when an
+    objection cannot be located in the draft (it quotes nothing from it and names no product), so nothing can be kept."""
+    old = {r["doc_id"]: r for r in draft.get("recommendations") or []}
+    parts = [draft.get("spoken_summary") or "", draft.get("recommendation") or ""] + list(draft.get("comparison") or []) \
+        + list(draft.get("caveats") or []) + [r.get("why") or "" for r in old.values()]
+    blob = " ".join(parts).lower()
+    quoted: list[str] = []
+    for issue in issues:
+        found = [q.lower() for q in re.findall(r"[\"'“]([^\"'”]{8,})[\"'”]", issue) if q.lower() in blob]
+        # An objection that something is MISSING points at no sentence, and the template would lack it too.
+        if not found and not any(d in issue for d in old) and not _OMISSION.search(issue):
+            return None
+        quoted += found
+
+    def clean(text: str) -> bool:
+        return bool(text.strip()) and not any(q in text.lower() for q in quoted)
+
+    recs = [dict(r, why=old[r["doc_id"]]["why"]) if r["doc_id"] in old and clean(old[r["doc_id"]].get("why") or "") else r
+            for r in template["recommendations"]]
+    same = [r["doc_id"] for r in recs] == list(old)
+    out = dict(template, recommendations=recs, source="llm (flagged parts replaced)")
+    if same and clean(draft.get("spoken_summary") or ""):
+        out["spoken_summary"] = draft["spoken_summary"]
+    if same:
+        out["comparison"] = [c for c in draft.get("comparison") or [] if clean(c)]
+        out["recommendation"] = draft["recommendation"] if clean(draft.get("recommendation") or "") else ""
+        if clean(draft.get("follow_up_question") or ""):
+            out["follow_up_question"] = draft["follow_up_question"]
+    return out
+
+
 def finalize_node(state: AgentState) -> dict:
     """Voice response: repair if the critic still objects, add mandatory caveats, build citations."""
     t0 = time.perf_counter()
@@ -1762,7 +1840,8 @@ def finalize_node(state: AgentState) -> dict:
         valid = {e["doc_id"]: e for e in safe_state["evidence"]}
         llm_picks = [r["doc_id"] for r in answer.get("recommendations") or [] if r["doc_id"] in valid]
         unflagged = [d for d in llm_picks if not any(d in issue for issue in issues)]      # a pick the critic named is dropped
-        chosen = unflagged or llm_picks
+        # ... unless that leaves a comparison with fewer than two products, which is no comparison at all
+        chosen = unflagged if len(unflagged) >= (2 if state.get("compare") else 1) else llm_picks
         if chosen:
             safe_state["evidence"] = [valid[d] for d in chosen]
         quoted = [q.lower() for issue in issues for q in re.findall(r"[\"'“]([^\"'”]{8,})[\"'”]", issue)]
@@ -1770,16 +1849,26 @@ def finalize_node(state: AgentState) -> dict:
         kept_caveats = [c for c in answer.get("caveats") or []
                         if not unsupported_claims(c, ev_text) and not any(q in c.lower() or c.lower() in q for q in quoted)]
         if safe_state["evidence"]:
+            draft_answer = answer
             answer = _hydrate(_rule_answer(safe_state), safe_state["evidence"], wanted_picks(state["intent"]))
             answer["caveats"] = kept_caveats
             answer["source"] = "template (repair)"
+            # One wrong detail in one reason used to replace the whole answer with template wording. When every
+            # objection points at a sentence of the draft or at a product, only those parts are replaced; the full
+            # template stays the fallback when that still fails a blocking check.
+            partial = _partial_repair(draft_answer, answer, issues)
+            if partial and not deterministic_checks(partial, evidence, constraints, state.get("conflicts") or [],
+                                                    _history_prices(state.get("history")), price_check=price_check)[0]:
+                answer = partial
         else:
             answer = _no_match_answer(state)
             answer["caveats"] += [c for c in kept_caveats if c not in answer["caveats"]]
         remaining, _ = deterministic_checks(answer, evidence, constraints, state.get("conflicts") or [],
                                             _history_prices(state.get("history")), price_check=price_check)
         critique.update(verdict="approve_after_repair", grounded=not remaining, unresolved=remaining,
-                        note="LLM draft replaced by an evidence-only template after the revision was still rejected.")
+                        note=("Only the parts of the LLM draft that the Critic objected to were replaced by evidence-only wording."
+                              if answer.get("source") == "llm (flagged parts replaced)" else
+                              "LLM draft replaced by an evidence-only template after the revision was still rejected."))
         repaired = True
 
     recs = answer.get("recommendations") or []
@@ -1902,6 +1991,8 @@ def finalize_node(state: AgentState) -> dict:
             "steps": _step("finalize", t0, f"{len(recs)} recommendation(s), {len(citations)} citation(s), {len(spoken.split())}-word spoken summary"
                            + (" [repaired]" if repaired else ""), caveats=caveats,
                            guard=[_guard("repaired", "Evidence-only repair (code)",
+                                         "The parts the Critic objected to were rebuilt from evidence fields; the rest of the wording was kept."
+                                         if answer.get("source") == "llm (flagged parts replaced)" else
                                          "The LLM's product wording was discarded; the answer was rebuilt from evidence fields only.")]
                            if repaired else [])}
 
