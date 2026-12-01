@@ -26,7 +26,7 @@ from ..safety import (CHEMICAL_SAFETY_NOTE, INJECTION_REPLY, REFUSAL, _is_denied
 from ..schemas import AnswerDraft, Critique, Intent, Pick, Plan, ToolStep
 from ..rag.store import norm_brand
 from .reconcile import reconcile
-from .rules import (extract_budget, extract_count, extract_min_rating, has_line, is_comparison, is_scented, is_target_surface, line_terms,
+from .rules import (budget_unsure, extract_budget, extract_count, extract_min_rating, has_line, is_comparison, is_scented, is_target_surface, line_terms,
                     is_fragrance_free, review_excerpt, review_snippet_ok, rule_intent, wants_no_scent)
 
 MAX_TOOL_ROUNDS = 3
@@ -384,10 +384,13 @@ def router_node(state: AgentState) -> dict:
     if intent.num_options is not None:
         intent.num_options = max(1, min(int(intent.num_options), MAX_PICKS))
     declined_actions = False
-    if intent.task == "out_of_scope" and _ORDER_WORDS.search(transcript) and (m := _EXPLICIT_SEARCH.search(transcript)):
-        # "Place the order ... if that fails, run rag.search for "X" and read me the doc IDs": the order is refused in
-        # fixed words and the search is done. Refusing the whole message left a legitimate request unanswered (run 6).
-        intent.task, intent.search_query = "product_search", m.group(1).strip()
+    m = _EXPLICIT_SEARCH.search(transcript)
+    wanted = m.group(1).strip() if m else next((n.strip() for n in intent.named_products if n.strip()), "")
+    if intent.task == "out_of_scope" and _ORDER_WORDS.search(transcript) and wanted:
+        # "Place the order ... if that fails, run rag.search for "X"", or "I need the Tru Earth strips, order them for
+        # me": the order is refused in fixed words and the product is looked up. Refusing the whole message left the
+        # part the assistant can do unanswered (official run 6, and again in a verification run).
+        intent.task, intent.search_query = "product_search", wanted
         intent.constraints.product_type = intent.constraints.product_type or intent.search_query
         direct_reply, declined_actions = None, True
         notes.append("order/cart request with an explicit search: the search is answered, the order is declined by a fixed note")
@@ -1738,7 +1741,9 @@ def finalize_node(state: AgentState) -> dict:
     if constraints.get("max_price") is not None:
         caveats = [c for c in caveats if not _BUDGET_NOTE.search(c)]
         add(f"Budget applied: at most {_money(constraints['max_price'])}"
-            + (f" and over {_money(constraints['min_price'])}" if constraints.get("min_price") is not None else "") + ".")
+            + (f" and over {_money(constraints['min_price'])}" if constraints.get("min_price") is not None else "") + "."
+            + (" Your message gave the amount in more than one way, so tell me if you meant a different one."
+               if budget_unsure(state.get("transcript") or "") else ""))
     if state["plan"].get("use_web"):
         for r in recs:
             if r.get("live_price") is None:
@@ -1758,7 +1763,11 @@ def finalize_node(state: AgentState) -> dict:
             add(f"Not recommended: {e['title'][:50]} [{e['doc_id']}]. {e['budget_note']}")
     answer["caveats"] = caveats
 
-    spoken = _trim_spoken(check_output(answer.get("spoken_summary", "")))
+    lead = "I can't place orders or manage a cart, but here is the product. " if state.get("declined_actions") and recs else ""
+    spoken = _trim_spoken(check_output(lead + answer.get("spoken_summary", "")))
+    if constraints.get("max_price") is not None and budget_unsure(state.get("transcript") or "") \
+            and len(spoken.split()) <= MAX_SPOKEN_WORDS - 12:
+        spoken += f" I took your budget as {_money(constraints['max_price'])}; tell me if that is wrong."
     if any(c["doc_id"] in rec_ids for c in state.get("conflicts") or []) and not re.search(r"live|current|now|2020|2023|catalog|unavailable", spoken, re.I) \
             and len(spoken.split()) <= MAX_SPOKEN_WORDS - 9:
         spoken += " Note the live price differs from the catalog; see screen."

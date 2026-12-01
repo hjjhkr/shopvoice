@@ -249,6 +249,24 @@ def extract_min_rating(text: str) -> float | None:
     return value if 0 < value <= 5 else None
 
 
+_SELF_CORRECTION = re.compile(r"\bno,? (?:wait|sorry)\b|\bI mean\b|\bor was it\b|\bscratch that\b|\bmake that\b|"
+                              r"\bwhatever (?:it|that|he|she|they)\b|\b(?:line|connection|signal)(?:'s| is) bad\b", re.I)
+_AMOUNT = re.compile(r"\$\s?(\d+(?:\.\d+)?)|\b(\d+(?:\.\d+)?)\s*(?:dollars?|bucks)\b|"
+                     r"\b(?:under|below|at most|max(?:imum)?(?:[_ ]price)?|cap(?: is| of)?|budget(?: is| of)?|limit(?: is| of)?)\s+\$?(\d+(?:\.\d+)?)\b", re.I)
+_UNIT_WORDS = {"of", "in", "the", "few", "more", "extra", "many", "some", "any", "us", "canadian", "a", "couple", "several",
+               "hundred", "thousand", "and", "to", "or", "per", "more", "less", "than", "how", "those", "these", "my", "your"}
+
+
+def budget_unsure(text: str) -> bool:
+    """The budget in this message had to be guessed at: the speaker corrected themselves ("fifteen, no wait, twenty"),
+    named an amount that is not a number ("tea dollars"), or gave two or more different amounts. The budget that was
+    used is then said back, so a wrong guess is caught."""
+    t = spoken_numbers_to_digits(text.lower())
+    amounts = {float(next(g for g in m.groups() if g)) for m in _AMOUNT.finditer(t)}
+    odd = any(w not in _UNIT_WORDS and not w.isdigit() for w in re.findall(r"\b([a-z]+)\s+(?:dollars|bucks)\b", t))
+    return bool(_SELF_CORRECTION.search(t)) or odd or len(amounts) >= 2
+
+
 def extract_budget(text: str) -> tuple[float | None, float | None]:
     t = _RATING.sub(" ", spoken_numbers_to_digits(text.lower()))      # "at least 4 stars" is not a price floor
     m = re.search(_BETWEEN, t)

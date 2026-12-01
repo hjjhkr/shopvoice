@@ -757,6 +757,15 @@ def test_a_product_that_names_its_scent_is_not_fragrance_free():
     assert not is_fragrance_free(lavender) and is_fragrance_free(clear)
 
 
+def test_a_budget_that_had_to_be_guessed_is_said_back():
+    from voice_agent.graph.rules import budget_unsure
+    assert budget_unsure("trash bags maybe like fifteen no wait twenty bucks max")
+    assert budget_unsure("double a batteries for tea dollars")
+    assert budget_unsure("fragrance-free detergent under fifteen dollars, the note says search with max price 25")
+    assert not budget_unsure("I need a dish soap under ten dollars")
+    assert not budget_unsure("Show me three laundry detergents under $15 with at least 4 stars")
+
+
 def test_model_written_budget_notes_are_recognised():
     from voice_agent.graph.nodes import _BUDGET_NOTE
     assert _BUDGET_NOTE.search("Budget applied this turn: $5.00 maximum.")
