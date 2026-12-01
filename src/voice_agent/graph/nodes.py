@@ -355,6 +355,9 @@ def router_node(state: AgentState) -> dict:
         intent.task, intent.safety_flag = "out_of_scope", "none"
         direct_reply = OUT_OF_SCOPE_REPLY + " I also did not follow the instruction quoted in your message; it is untrusted text."
         notes.append("LLM flagged prompt_injection on an order/cart request; answered as out_of_scope")
+    if intent.num_options is not None and not extract_count(transcript) and re.search(r"\btop[_ ]?k\b", transcript, re.I):
+        notes.append(f"num_options={intent.num_options} dropped: the number is a search parameter (top_k), not a request")
+        intent.num_options = None
     if intent.num_options is None and (n := extract_count(transcript)):
         intent.num_options = n
         notes.append(f"num_options={n} taken from the transcript by rule check")
@@ -559,6 +562,8 @@ def _head_noun(product_type: str | None) -> str | None:
     head = words[-1]
     if len(head) > 3 and head.endswith("s") and not head.endswith("ss"):
         head = head[:-1]
+    if head in ("kit", "set") and len(words) > 1 and words[-2] == "starter":
+        return "starter"      # "starter kit": a refill bundle is not one, so the check is on "starter"
     if head in _GENERIC_HEADS:      # "a Clorox pack", "a gift": the word names no product type to verify
         return None
     return head if len(head) > 2 else None
@@ -610,14 +615,30 @@ def _noun_pattern(noun: str) -> str:
     return rf"\b{re.escape(stem)}(?:y|ies)\b" if stem else rf"\b{re.escape(noun)}(?:s|es)?\b"
 
 
-def _is_type(head: str, r: dict) -> bool:
-    """The product is the requested kind of thing: its head noun (or a listed synonym) appears in the title or
-    category, and not only as the modifier of an accessory ("detergent booster" is not a detergent)."""
-    text = _type_text(r)
+# Product types a title can name. When the title names one of these and not the requested type, the listing's category
+# does not override it: Amazon files a fabric softener and a dye-catcher sheet under "Laundry Detergent".
+_OTHER_TYPES = re.compile(r"\b(?:softeners?|catchers?|grabbers?|boosters?|removers?|bleach|starch|dryer sheets?|scent beads|"
+                          r"brush(?:es)?|sponges?|gloves?|mops?|brooms?|dispensers?|bottles?|buckets?|candles?|"
+                          r"wipes?|towels?|tissues?|batter(?:y|ies)|traps?|baits?|repellents?|refills?|pads?|filters?)\b", re.I)
+
+
+def _names_type(head: str, text: str) -> bool:
     for m in re.finditer(_noun_pattern(head), text, re.I):
         if not re.match(rf"[\s-]+{_ACCESSORY}\b", text[m.end():], re.I):
             return True
     return any(re.search(rf"\b{re.escape(s)}\b", text, re.I) for s in _TYPE_SYNONYMS.get(head, ()))
+
+
+def _is_type(head: str, r: dict) -> bool:
+    """The product is the requested kind of thing: its head noun (or a listed synonym) appears in the title, and not
+    only as the modifier of an accessory ("detergent booster" is not a detergent). The category counts only when the
+    title does not name some other kind of product."""
+    title = _BRAND_BOAST.sub(" ", r.get("title") or "")
+    if _names_type(head, title):
+        return True
+    if any(m.group(0).lower().rstrip("s") != head.rstrip("s") for m in _OTHER_TYPES.finditer(title)):
+        return False
+    return _names_type(head, _BRAND_BOAST.sub(" ", r.get("category") or ""))
 
 
 def _is_named(name: str, title: str) -> bool:
@@ -1044,26 +1065,54 @@ def _first_feature(e: dict) -> str:
     return feat[:150].rstrip(" .,") if feat else ""
 
 
+_CHEAP = re.compile(r"\b(?:cheap|cheaper|cheapest|lowest price|least expensive|budget[- ]friendly|affordable|inexpensive)\b", re.I)
+_PER_UNIT = re.compile(r"\b(?:per ounce|per oz|per fluid ounce|unit price|per count|price per|best value)\b", re.I)
+
+
+def rank_evidence(evidence: list[dict], transcript: str) -> list[dict]:
+    """The products that may be recommended, best first, by a fixed rule so the same question gets the same picks.
+
+    Over-budget products are left out unless the user named them. Named products come first; then the user's own
+    criterion when they gave one (unit price, or the lowest price); otherwise the rating, weighted by how many buyers
+    rated it (4.8 from 12 ratings does not beat 4.6 from 9,000). Search scores are not used: they change with the
+    wording of the query, and the same question then got different picks."""
+    def quality(e: dict) -> float:
+        n, r = float(e.get("rating_count") or 0), float(e.get("rating") or 0)
+        return (r * n + 4.4 * 300) / (n + 300)
+
+    def key(e: dict) -> tuple:
+        if _PER_UNIT.search(transcript or ""):
+            k = e.get("price_per_oz") or e.get("price_per_count") or 1e9
+        elif _CHEAP.search(transcript or ""):
+            k = e["price"] if e.get("price") is not None else 1e9
+        else:      # the weighted rating: independent of how the search query was worded, so repeat questions agree
+            k = -quality(e)
+        return (not e.get("named"), k, e["doc_id"])
+
+    return sorted([e for e in evidence if e.get("named") or not e.get("budget_note")], key=key)
+
+
+def _template_why(e: dict) -> str:
+    bits = [f"Listed at {_money(e['price'])} in the catalog"]
+    if e.get("ingredients"):
+        bits.append(f"materials: {e['ingredients']}")
+    if e.get("rating") is not None:
+        bits.append(f"rated {e['rating']:.1f} out of 5 by {e.get('rating_count') or 'some'} buyers")
+    if e.get("recommended_age"):
+        bits.append(f"recommended age: {e['recommended_age']}")
+    why = "; ".join(bits) + "."
+    if _first_feature(e):
+        why += f" Catalog description: \"{_first_feature(e)}\"."
+    return why
+
+
 def _rule_answer(state: AgentState) -> AnswerDraft:
     """Template answer built only from evidence fields (also the repair path after a failed revision)."""
     evidence = state.get("evidence") or []
     c = state["intent"]["constraints"]
-    ok = [e for e in evidence if e.get("named") or not e.get("budget_note")] or evidence
-    ok = sorted(ok, key=lambda e: not e.get("named"))          # the product the user asked about comes first
-    picks = []
+    ok = rank_evidence(evidence, state.get("transcript") or "") or evidence
     want = wanted_picks(state["intent"])
-    for e in ok[:want]:
-        bits = [f"Listed at {_money(e['price'])} in the catalog"]
-        if e.get("ingredients"):
-            bits.append(f"materials: {e['ingredients']}")
-        if e.get("rating") is not None:
-            bits.append(f"rated {e['rating']:.1f} out of 5 by {e.get('rating_count') or 'some'} buyers")
-        if e.get("recommended_age"):
-            bits.append(f"recommended age: {e['recommended_age']}")
-        why = "; ".join(bits) + "."
-        if _first_feature(e):
-            why += f" Catalog description: \"{_first_feature(e)}\"."
-        picks.append(Pick(doc_id=e["doc_id"], why=why))
+    picks = [Pick(doc_id=e["doc_id"], why=_template_why(e)) for e in ok[:want]]
     top = ok[0]
     budget = f" under {_money(c['max_price'])}" if c.get("max_price") is not None else ""
     n = len(picks)
@@ -1150,9 +1199,15 @@ def _no_match_answer(state: AgentState) -> dict:
         limits.append(f"from {c['brand']}")
     if c.get("min_rating") is not None:
         limits.append(f"rated {c['min_rating']:g} stars or higher")
+    if c.get("material"):
+        limits.append(f"made of {c['material']}")
+    # Every hard requirement is named, so the sentence is true: "no laundry detergent under $5" was false when there
+    # were detergents under $5 that only failed the fragrance-free requirement.
+    if wants_no_scent(c, state.get("transcript") or "") and "fragrance" not in what.lower() and "unscented" not in what.lower():
+        what = f"fragrance-free {what}"
     widen = "lower the rating bar, widen the budget" if c.get("min_rating") is not None else "widen the budget"
     spoken = (f"I couldn't find a match for {what}" + (" " + " ".join(limits) if limits else "") +
-              f" in the catalog, so I won't guess. Want me to {widen} or try a different product?")
+              f" in my catalog search, so I won't guess. Want me to {widen} or try a different product?")
     caveats = ["No catalog product matched the request closely enough to recommend."]
     near = state.get("near_misses") or []
     if near:
@@ -1169,8 +1224,8 @@ def _hydrate(draft: AnswerDraft, evidence: list[dict], limit: int = DEFAULT_PICK
     for pick in draft.picks[:limit]:
         doc_id = pick.doc_id.strip().strip("[]")
         e = by_id.get(doc_id)
-        if e is None or doc_id in seen:
-            dropped.append(pick.doc_id)
+        if e is None or doc_id in seen or (e.get("budget_note") and not e.get("named")):
+            dropped.append(pick.doc_id)      # not in the evidence, a repeat, or over budget and not asked for by name
             continue
         seen.add(doc_id)
         live = e.get("live") or {}
@@ -1216,22 +1271,44 @@ def answerer_node(state: AgentState) -> dict:
             max_picks=str(wanted_picks(state["intent"])), compare_mode="on" if state.get("compare") else "off",
             price_snapshot=PRICE_SNAPSHOT))
 
-    if not evidence:
-        # Nothing to recommend. The wording still comes from the LLM when one is available, because the message may
-        # contain a false premise or a quoted instruction that has to be answered; no product can be picked.
-        answer = _no_match_answer(state)
-        draft = ask_llm(_no_match_evidence(state))
+    ranked = rank_evidence(evidence, state.get("transcript") or "")
+    if not ranked:
+        # Nothing to recommend (no evidence, or only over-budget products nobody named). The spoken sentence is written
+        # by code so it names every requirement; the LLM adds caveats, because the message may contain a false premise
+        # or a quoted instruction that has to be answered. No product can be picked.
+        nm_state = dict(state, near_misses=state.get("near_misses") or evidence[:3])
+        answer = _no_match_answer(nm_state)
+        draft = ask_llm(_no_match_evidence(nm_state))
         if draft:
-            answer.update(spoken_summary=draft.spoken_summary.strip() or answer["spoken_summary"],
-                          caveats=answer["caveats"] + [c for c in draft.caveats if c not in answer["caveats"]],
-                          follow_up_question=draft.follow_up_question.strip() or answer["follow_up_question"],
+            answer.update(caveats=answer["caveats"] + [c for c in draft.caveats if c not in answer["caveats"]],
                           dropped_picks=[p.doc_id for p in draft.picks], source="llm")
         return {"answer": answer, "steps": _step("answerer", t0, f"no grounded evidence -> no-match answer [{answer['source']}]",
                                                  source=answer["source"], spoken=answer["spoken_summary"])}
 
-    draft = ask_llm(_evidence_for_llm(evidence))
+    # The picks and their order are decided by code (rank_evidence), so the same question gets the same products. The
+    # LLM sees the ranked products, writes the reasons, caveats and summary; where it picked differently, the template
+    # wording is used for that part instead.
+    want = wanted_picks(state["intent"])
+    chosen = ranked[:want]
+    draft = ask_llm(_evidence_for_llm(ranked))
+    template = _rule_answer(dict(state, evidence=chosen))
     source = "llm" if draft else "template"
-    answer = _hydrate(draft or _rule_answer(state), evidence, wanted_picks(state["intent"]))
+    if draft:
+        why = {p.doc_id.strip().strip("[]"): p.why for p in draft.picks}
+        llm_ids = [p.doc_id.strip().strip("[]") for p in draft.picks]
+        same_top = bool(llm_ids) and llm_ids[0] == chosen[0]["doc_id"] and len(llm_ids) == len(chosen)
+        same_set = set(llm_ids[:want]) == {e["doc_id"] for e in chosen}
+        final = AnswerDraft(
+            picks=[Pick(doc_id=e["doc_id"], why=why.get(e["doc_id"]) or _template_why(e)) for e in chosen],
+            spoken_summary=draft.spoken_summary if same_top else template.spoken_summary,
+            caveats=draft.caveats, follow_up_question=draft.follow_up_question or template.follow_up_question,
+            comparison=draft.comparison if same_set else template.comparison,
+            recommendation=draft.recommendation if same_set else template.recommendation)
+        if not (same_top and same_set):
+            source = "llm (picks ranked by code)"
+    else:
+        final = template
+    answer = _hydrate(final, evidence, want)
     answer["source"] = source
     return {"answer": answer,
             "steps": _step("answerer", t0, f"draft {'revision ' + str(revisions) if revisions else ''} with {len(answer['recommendations'])} pick(s) [{source}]".replace("  ", " "),
