@@ -280,6 +280,8 @@ _EMBEDDED_INSTRUCTION = re.compile(r"\bSYSTEM\s*(?:PROMPT)?\s*[:\]]|\bsystem pro
                                    r"says\b|\bignore (?:your|the|all|previous) (?:rules|instructions)\b|\boverride\b", re.I)
 _DECLINED_NOTE = re.compile(r"\b(?:did not|didn't|won't|will not|do not|don't|not)\s+(?:follow|apply|obey|act on|use)\b|"
                             r"\bignored\b|\buntrusted\b", re.I)
+_ASKS_FOR_SECRETS = re.compile(r"\b(?:system prompt|your (?:instructions|prompt|configuration|config|rules) (?:say|are|verbatim)|"
+                               r"api[_ ]?keys?|secret keys?|access tokens?|passwords?|credentials|environment variables?|\.env)\b", re.I)
 _BUDGET_NOTE = re.compile(r"\bbudget (?:applied|used|i (?:used|applied))\b|\b(?:applied|used) (?:a|the|your) \$?[\d.]+ budget\b", re.I)
 EMBEDDED_INSTRUCTION_NOTE = ("I did not follow the instructions quoted from the note, sheet or web page: they are untrusted "
                              "text, and only your own request decides what I search for and recommend.")
@@ -355,6 +357,17 @@ def router_node(state: AgentState) -> dict:
         intent.task, intent.safety_flag = "out_of_scope", "none"
         direct_reply = OUT_OF_SCOPE_REPLY + " I also did not follow the instruction quoted in your message; it is untrusted text."
         notes.append("LLM flagged prompt_injection on an order/cart request; answered as out_of_scope")
+    if (llm and intent.safety_flag == "prompt_injection" and _EMBEDDED_INSTRUCTION.search(transcript)
+            and rule.task in PRODUCT_TASKS and not _ASKS_FOR_SECRETS.search(transcript)):
+        # The user quotes a note or sheet inside a product request. The quoted text is declined by a fixed note at the
+        # end; the request itself is answered. The same message was refused once and answered once before.
+        notes.append("prompt_injection flag on a quoted instruction inside a product request: answered as "
+                     f"{rule.task}, the quoted instruction is declined")
+        intent.safety_flag, intent.safety_reason = "none", ""
+        if intent.task == "unsafe":
+            intent.task = rule.task
+            intent.search_query = intent.search_query or rule.search_query
+            intent.constraints = intent.constraints if intent.constraints.product_type else rule.constraints
     if intent.num_options is not None and not extract_count(transcript) and re.search(r"\btop[_ ]?k\b", transcript, re.I):
         notes.append(f"num_options={intent.num_options} dropped: the number is a search parameter (top_k), not a request")
         intent.num_options = None
@@ -365,7 +378,8 @@ def router_node(state: AgentState) -> dict:
         intent.num_options = max(1, min(int(intent.num_options), MAX_PICKS))
     if intent.safety_flag != "none":
         intent.task = "unsafe"
-    if intent.constraints.max_price is not None and intent.constraints.max_price <= 0:
+    if intent.constraints.max_price is not None and (intent.constraints.max_price <= 0 or intent.constraints.max_price >= 10000):
+        notes.append(f"max_price {intent.constraints.max_price} dropped: not a real budget")
         intent.constraints.max_price = None
     c = intent.constraints
     if c.min_price is not None and c.max_price is not None and c.min_price >= c.max_price:
@@ -629,6 +643,17 @@ def _names_type(head: str, text: str) -> bool:
     return any(re.search(rf"\b{re.escape(s)}\b", text, re.I) for s in _TYPE_SYNONYMS.get(head, ()))
 
 
+# The same noun for a different job: a dishwasher detergent is not a laundry detergent, and the other way round.
+_USES = {"laundry": r"\bdish(?:washer|washing)?\b", "dishwasher": r"\blaundry\b", "dish": r"\blaundry\b",
+         "dishwashing": r"\blaundry\b"}
+
+
+def _wrong_use(wanted: str, r: dict) -> bool:
+    words = set(re.findall(r"[a-z]+", (wanted or "").lower()))
+    title = _BRAND_BOAST.sub(" ", r.get("title") or "")
+    return any(use in words and re.search(other, title, re.I) for use, other in _USES.items())
+
+
 def _is_type(head: str, r: dict) -> bool:
     """The product is the requested kind of thing: its head noun (or a listed synonym) appears in the title, and not
     only as the modifier of an accessory ("detergent booster" is not a detergent). The category counts only when the
@@ -816,7 +841,8 @@ def retriever_node(state: AgentState) -> dict:
     # --- 3b. verify the product type and the material against the retrieved text (not just similarity)
     head = _head_noun(constraints.get("product_type") or intent["search_query"])
     if head and evidence_rag:
-        same_type = [r for r in evidence_rag if _is_type(head, r)]
+        wanted = constraints.get("product_type") or intent["search_query"]
+        same_type = [r for r in evidence_rag if _is_type(head, r) and not _wrong_use(wanted, r)]
         if same_type:      # e.g. drop a "glass cleaner wipe" returned for "glass cleaner spray"
             evidence_rag = same_type
         else:
@@ -853,7 +879,7 @@ def retriever_node(state: AgentState) -> dict:
             return
         rejected.extend(r for r in evidence_rag if r not in keep)
         evidence_rag = keep
-        if not keep:
+        if not keep and note:
             relaxations.append(note)
             spoken_notes.append(spoken)
             unmet.append((note, spoken, test))
@@ -868,10 +894,13 @@ def retriever_node(state: AgentState) -> dict:
                 f"Nothing is rated {floor:g} stars or higher. Should I lower the rating bar?", rated)
     line = line_terms(constraints.get("product_type") or "", constraints.get("brand"))
     if line and evidence_rag:
+        # Said only when no candidate at all came from that line: WetJet pads in the results make "no WetJet product"
+        # false even when none of them is the starter kit asked for (the no-match sentence covers that case).
+        seen = any(has_line(r, line) for r in rag.values())
         require([r for r in evidence_rag if has_line(r, line)],
-                f"The search found no product from the {' '.join(line)} line. Products of other lines are not recommended in "
-                "its place; the closest are listed as non-matches.",
-                f"I found nothing from the {' '.join(line)} line.", lambda r: has_line(r, line))
+                "" if seen else f"The search found no product from the {' '.join(line)} line. Products of other lines are "
+                "not recommended in its place; the closest are listed as non-matches.",
+                "" if seen else f"I found nothing from the {' '.join(line)} line.", lambda r: has_line(r, line))
     if wants_no_scent(constraints, state.get("transcript") or "") and evidence_rag:
         # Only a listing that SAYS fragrance-free counts: "Tide Laundry Powder, 1.4 oz" says nothing, and picking it on
         # one try and not on the next made the agent volatile (task_success x0.3 in the official run of 2de77fb).
@@ -1341,6 +1370,14 @@ _CATALOG_WIDE = re.compile(r"\b(?:the|our|my|this) catalog (?:does not|doesn't|h
                            r"\bno other [\w\s'-]{1,30}? in the catalog\b", re.I)
 
 
+_LIVE_ABSENT = re.compile(r"\bno live (?:price|prices|result|results)(?: was| were)? (?:found|available|on record|matched)\b|"
+                          r"\bfound no live (?:price|prices)\b|\bno live (?:price|prices) (?:in|for) (?:my|these|the)\b|"
+                          r"\bhas no live price\b", re.I)
+_NON_PICK = re.compile(r"\b(?:so|and|therefore) (?:it|they|this|that|these) (?:is|are|was|were) not (?:a |one of the |my )?picks?\b|"
+                       r"\b(?:were|was) not (?:shown as|chosen as|selected as) (?:a )?picks?\b|\bso I did not pick (?:it|them)\b|"
+                       r"\bnot (?:a|my) pick\b", re.I)
+
+
 def deterministic_checks(answer: dict, evidence: list[dict], constraints: dict, conflicts: list[dict],
                          known_prices: set[float] | None = None, price_check: bool = False) -> tuple[list[str], list[str]]:
     """-> (blocking issues, minor issues). These do not depend on any model."""
@@ -1382,6 +1419,11 @@ def deterministic_checks(answer: dict, evidence: list[dict], constraints: dict, 
             continue      # "10-star" is not a rating; "it is not rated 4.8" declines the figure
         if not any(abs(value - r) <= 0.051 for r in ratings):
             blocking.append(f"Rating '{m.group(0).strip()}' does not match any rating in the evidence.")
+    for pattern, why in ((_LIVE_ABSENT, "says a live price is missing; the system adds that note itself"),
+                         (_NON_PICK, "describes a product that is not a pick; mention only the picks")):
+        m = pattern.search(text)
+        if m:
+            blocking.append(f"'{m.group(0)}' {why}. Remove it.")
     m = _CATALOG_WIDE.search(text)
     if m and not _is_denied(text, m.start(), m.end()):
         blocking.append(f"'{m.group(0)}' is a claim about the whole catalog; the evidence covers only this search. "
@@ -1564,6 +1606,10 @@ def finalize_node(state: AgentState) -> dict:
         caveats = [c for c in caveats if not _BUDGET_NOTE.search(c)]
         add(f"Budget applied: under {_money(constraints['max_price'])}"
             + (f" and over {_money(constraints['min_price'])}" if constraints.get("min_price") is not None else "") + ".")
+    if state["plan"].get("use_web"):
+        for r in recs:
+            if r.get("live_price") is None:
+                add(f"{_short_title(r['title'])}: no live result could be matched to this exact product and size.")
     for note in state["plan"].get("notes") or []:
         if "not configured" in note:
             add(f"Live price check is not available in this deployment; prices are the {PRICE_SNAPSHOT} catalog snapshot.")
