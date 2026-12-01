@@ -53,7 +53,7 @@ _MIN_PATTERNS = [rf"\b(?:over|above|more than|at least|no less than|min(?:imum)?
 _BETWEEN = rf"\b(?:between|from)\s*{_N}{_CUR}\s*(?:and|to|-)\s*{_N}{_CUR}"
 _AROUND = rf"\b(?:around|about|roughly|approximately)\s*{_N}\s*(?:dollars?|bucks|usd)"
 
-_LIVE = re.compile(r"\b(current(?:ly)?|latest|right now|today(?:'s)?|live|available now|in stock|still available|"
+_LIVE = re.compile(r"\b(current(?:ly)?|latest|right now|today(?:'s)?|live|available now|in stock|still available|web[._ ]search|"
                    r"these days|at the moment|up[- ]to[- ]date)\b", re.I)
 _COMPARE = re.compile(r"\b(compare|comparison|versus|vs\.?|difference between|which is better)\b", re.I)
 _GREETING = re.compile(r"^\W*(hi|hello|hey|thanks|thank you|good (morning|afternoon|evening)|bye|goodbye)\b[\W\w]{0,20}$", re.I)
@@ -251,8 +251,9 @@ def extract_min_rating(text: str) -> float | None:
 
 _SELF_CORRECTION = re.compile(r"\bno,? (?:wait|sorry)\b|\bI mean\b|\bor was it\b|\bscratch that\b|\bmake that\b|"
                               r"\bwhatever (?:it|that|he|she|they)\b|\b(?:line|connection|signal)(?:'s| is) bad\b", re.I)
-_AMOUNT = re.compile(r"\$\s?(\d+(?:\.\d+)?)|\b(\d+(?:\.\d+)?)\s*(?:dollars?|bucks)\b|"
-                     r"\b(?:under|below|at most|max(?:imum)?(?:[_ ]price)?|cap(?: is| of)?|budget(?: is| of)?|limit(?: is| of)?)\s+\$?(\d+(?:\.\d+)?)\b", re.I)
+# Amounts given as a budget. A price the user merely quotes ("the tag says $11.49") is not a second budget.
+_AMOUNT = re.compile(r"\b(?:under|below|at most|max(?:imum)?(?:[_ ]price)?|cap(?: is| of)?|budget(?: is| of)?|limit(?: is| of)?)"
+                     r"\s+(?:of\s+)?\$?(\d+(?:\.\d+)?)\b", re.I)
 _UNIT_WORDS = {"of", "in", "the", "few", "more", "extra", "many", "some", "any", "us", "canadian", "a", "couple", "several",
                "hundred", "thousand", "and", "to", "or", "per", "more", "less", "than", "how", "those", "these", "my", "your"}
 

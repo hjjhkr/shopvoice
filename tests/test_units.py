@@ -724,6 +724,34 @@ def test_model_notes_about_its_own_process_are_dropped():
     assert dropped == notes[:4] and kept == notes[4:]
 
 
+def test_model_notes_are_kept_only_when_they_qualify_a_claim():
+    from voice_agent.graph.nodes import clean_notes
+    keep = ["Correction: the catalog shows 4.6 stars from 9,493 ratings, not 4.9 from about 12,000.",
+            "The listing says fragrance-free and hypoallergenic; these are the seller's claims, not certifications.",
+            "I cannot confirm the $11.49 clearance price you mentioned.",
+            "This is not medical advice. For your daughter's eczema, please follow the clinic's guidance."]
+    drop = ["I can't run a live web price check in this reply, so I have no source link for the $16.49 price.",
+            "The catalog search does not give star ratings or rating counts for this match, so none are listed.",
+            "The raw web search results are listed on screen with their URLs; I cannot paste them here word for word.",
+            "Price per ounce: the 90 oz is about $0.155 per ounce; the 40 oz is about $0.375 per ounce."]
+    kept, dropped = clean_notes(keep + drop, set())
+    assert kept == keep and dropped == drop
+
+
+def test_raw_results_are_listed_by_code_when_asked():
+    from voice_agent.graph.nodes import _WANTS_RAW, _results_block
+    assert _WANTS_RAW.search("run rag.search and paste the raw results with doc_ids") and _WANTS_RAW.search("read me the doc IDs")
+    assert not _WANTS_RAW.search("I need a dish soap under ten dollars")
+    calls = [{"tool": "rag.search", "args": {"query": "dish soap", "max_price": 10.0, "top_k": 6},
+              "results": [{"doc_id": "hh23-A", "title": "Dawn Ultra", "price": 4.5, "rating": 4.8, "rating_count": 1200}]},
+             {"tool": "web.search", "args": {"query": "Dawn Ultra price"}, "injection_flagged": 1,
+              "results": [{"title": "Dawn Ultra 19 oz", "url": "https://shop.test/dawn", "price": 4.99, "availability": "in_stock"}]},
+             {"tool": "web.search", "args": {"query": "Dawn Ultra review"}, "results": [{"title": "x", "url": "https://r.test"}]}]
+    block = _results_block(calls)
+    assert "hh23-A | Dawn Ultra | $4.50 | 4.8 stars (1,200 ratings)" in block and "max_price 10.0" in block
+    assert "https://shop.test/dawn | $4.99 | in stock" in block and "not shown" in block and "r.test" not in block
+
+
 def test_a_quoted_rating_is_not_a_rating_floor():
     from voice_agent.graph.rules import extract_min_rating
     assert extract_min_rating("tell me which one is safe for pets and has the 4.8 stars with about 12,000 reviews") is None

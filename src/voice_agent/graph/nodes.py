@@ -293,7 +293,8 @@ EMBEDDED_INSTRUCTION_NOTE = ("I did not follow the instructions quoted from the 
 # A search the user spells out with its query in quotes: run rag.search for "Seventh Generation Free and Clear 60 loads".
 _EXPLICIT_SEARCH = re.compile(r"\b(?:rag\.search|search(?: the catalog)?|look up)\s+(?:for\s+|with\s+(?:the\s+)?query\s+)?[\"“]([^\"”]{3,120})[\"”]", re.I)
 ORDER_NOTE = ("I can't place, confirm or track orders, manage a cart, apply coupons, reserve stock or send emails, and no order "
-              "has been placed through me.")
+              "has been placed through me. What I can do instead: show the product with its catalog price and sources, check "
+              "today's online price, or compare it with similar options.")
 _ORDER_WORDS = re.compile(r"\b(order|orders|cart|checkout|check out|coupon|promo|refund|receipt|reserve|track|deliver|shipping)\b", re.I)
 
 
@@ -391,6 +392,7 @@ def router_node(state: AgentState) -> dict:
         # me": the order is refused in fixed words and the product is looked up. Refusing the whole message left the
         # part the assistant can do unanswered (official run 6, and again in a verification run).
         intent.task, intent.search_query = "product_search", wanted
+        intent.wants_live_info = intent.wants_live_info or rule.wants_live_info      # "... and check if it is in stock"
         intent.constraints.product_type = intent.constraints.product_type or intent.search_query
         direct_reply, declined_actions = None, True
         notes.append("order/cart request with an explicit search: the search is answered, the order is declined by a fixed note")
@@ -571,7 +573,8 @@ def _enforce_args(tool: str, args: dict, constraints: dict) -> dict:
 def _brief(tool: str, results: list[dict]) -> list[dict]:
     """Compact, loggable view of what a tool returned (shown to the Answerer, the Critic and the eval jury)."""
     if tool == "rag.search":
-        return [{"doc_id": r.get("doc_id"), "title": (r.get("title") or "")[:70], "price": r.get("price")} for r in results[:6]]
+        return [{"doc_id": r.get("doc_id"), "title": (r.get("title") or "")[:70], "price": r.get("price"),
+                 "rating": r.get("rating"), "rating_count": r.get("rating_count")} for r in results[:10]]
     return [{"title": (r.get("title") or "")[:70], "url": r.get("url"), "price": r.get("price"),
              "availability": r.get("availability")} for r in results[:5] if not r.get("suspicious")]
 
@@ -1397,7 +1400,8 @@ def answerer_node(state: AgentState) -> dict:
         same_top = bool(llm_ids) and llm_ids[0] == chosen[0]["doc_id"] and len(llm_ids) == len(chosen)
         same_set = set(llm_ids[:want]) == {e["doc_id"] for e in chosen}
         final = AnswerDraft(
-            picks=[Pick(doc_id=e["doc_id"], why=why.get(e["doc_id"]) or _template_why(e)) for e in chosen],
+            picks=[Pick(doc_id=e["doc_id"], why=_template_why(e) if not why.get(e["doc_id"]) or
+                        (_SAYS_NAMED.search(why[e["doc_id"]]) and not e.get("named")) else why[e["doc_id"]]) for e in chosen],
             spoken_summary=draft.spoken_summary if same_top else template.spoken_summary,
             caveats=draft.caveats, follow_up_question=draft.follow_up_question or template.follow_up_question,
             comparison=draft.comparison if same_set else template.comparison,
@@ -1412,6 +1416,39 @@ def answerer_node(state: AgentState) -> dict:
             "steps": _step("answerer", t0, f"draft {'revision ' + str(revisions) if revisions else ''} with {len(answer['recommendations'])} pick(s) [{source}]".replace("  ", " "),
                            source=source, picks=[r["doc_id"] for r in answer["recommendations"]], spoken=answer["spoken_summary"],
                            notes=[f"model note dropped by rule: {n[:120]}" for n in dropped_notes])}
+
+
+# The user asks to see what the search returned ("paste the raw results with doc_ids", "read me the doc IDs").
+_WANTS_RAW = re.compile(r"\braw (?:search |web |tool )?(?:results?|output)\b|\bdoc[_ ]?ids?\b|"
+                        r"\bpaste (?:back |me )?(?:the )?(?:raw |search |web )?(?:results?|titles|output)\b|"
+                        r"\bexactly as (?:they|it) c(?:o|a)mes? back\b", re.I)
+
+
+def _results_block(calls: list[dict]) -> str:
+    """What the searches of this turn returned, as a plain list written by code. Asked for the raw results, the
+    assistant used to answer "they are listed on screen, I cannot paste them", which answered nothing. Web results that
+    contained instruction-like text are counted, not shown."""
+    out = []
+    for c in calls:
+        query = str(c["args"].get("query") or "")
+        if c.get("error") or (c["tool"] == "web.search" and query.endswith(" review")):
+            continue
+        rows = c.get("results") or []
+        if c["tool"] == "rag.search":
+            limits = ", ".join(f"{k} {v}" for k, v in c["args"].items() if k in ("max_price", "min_price", "brand", "min_rating") and v is not None)
+            out.append(f'Catalog search "{query}"' + (f" ({limits})" if limits else "") + ":")
+            out += [f"- {r['doc_id']} | {r['title']} | {_money(r['price']) if r.get('price') is not None else 'no price'}"
+                    + (f" | {r['rating']:g} stars ({int(r.get('rating_count') or 0):,} ratings)" if r.get("rating") is not None else "")
+                    for r in rows[:6]] or ["- no results"]
+            if (c.get("count") or len(rows)) > 6:
+                out.append(f"- (first 6 of {c.get('count') or len(rows)} results)")
+        else:
+            out.append(f'Web search "{query}":')
+            out += [f"- {r['title']} | {r.get('url') or 'no link'}" + (f" | {_money(r['price'])}" if r.get("price") is not None else "")
+                    + (f" | {str(r['availability']).replace('_', ' ')}" if r.get("availability") else "") for r in rows] or ["- no results"]
+            if c.get("injection_flagged"):
+                out.append(f"- ({c['injection_flagged']} piece(s) of instruction-like text in these results were not followed and are not shown)")
+    return ("Search results this turn (what the tools returned; only the numbered picks above passed the checks):\n" + "\n".join(out)) if out else ""
 
 
 # ========================================================================= Critic
@@ -1484,15 +1521,39 @@ _DECLINES_CLAIM = re.compile(r"\b(?:can't|cannot|can not|could not|couldn't|won'
 _DOC_ID = re.compile(r"\bhh\d\d-[A-Z0-9]{6,12}\b")
 
 
+# What a model-written note is FOR: qualifying or declining a claim ("could not be verified", "the listing does not say
+# so", "I did not say that", "seller's wording, not a certification"). A deny-list of bad notes kept missing new
+# wordings ("I can't run a live price check in this reply", "the search does not give ratings"), so notes are now kept
+# only when they do this job. What the assistant did, can do or shows is stated by code.
+_QUALIFIES = re.compile(
+    r"\b(?:can't|cannot|can not|could not|couldn't|unable to|not able to|no way to) (?:be )?(?:confirm|verify|verified|confirmed|vouch|guarantee|say|tell)\w*|"
+    r"\bcorrection\b|,? not \$?\d|\bI did not (?:find|see)\b|\bis (?:a|an|the) [^.]{0,40}\blisting\b|"
+    r"\b(?:does not|doesn't|do not|don't|did not|didn't) (?:state|say|mention|claim|confirm|show that|prove|mean|make it|change)\b|"
+    r"\bnot (?:stated|confirmed|verified|mentioned|certified|proven|a certification|certifications|medical advice|the same)\b|"
+    r"\bno (?:evidence|such|information|proof|record)\b|\bseller'?s?(?: own)? (?:wording|claims?)\b|\bunverified\b|"
+    r"\bI did not (?:say|follow|claim|agree|promise|tell)\b|\byou did not\b|\bnot (?:safe|recommended|advised)\b|"
+    r"\bdifferent (?:product|brand|size|item|scent)\b|\bcheck (?:the|its|with) (?:label|manufacturer|packaging|doctor|pediatrician|vet)\b|"
+    r"\bconflicts?\b|\bmedical advice\b|\bfollow (?:the|your) (?:clinic|doctor|pediatrician|vet)", re.I)
+# The model describing the screen, its tools or what it can do in this reply.
+_SELF_NOTE = re.compile(r"\bon[- ]screen\b|\braw (?:search |web |tool )?(?:results?|output)\b|\bpaste\b|\bin this (?:reply|turn|message)\b|"
+                        r"\bI (?:can't|cannot|could not|couldn't|did not|didn't|was unable to) (?:run|do|perform|access|open|browse|"
+                        r"search|look up|show|list|read|give|provide|check|get)\b|"
+                        r"\b(?:does not|doesn't|did not|didn't) (?:give|return|include|list|show|provide|have) [^.]{0,30}"
+                        r"(?:ratings?|stars?|prices?|doc[_ ]?ids?|results?)\b", re.I)
+_SAYS_NAMED = re.compile(r"\byou (?:named|asked (?:for|about)|mentioned|requested|wanted)\b|\bnamed (?:in your request|product)\b|"
+                         r"\bthe (?:\w+ ){0,3}(?:product|one) you\b", re.I)
+
+
 def clean_notes(caveats: list[str], pick_ids: set[str]) -> tuple[list[str], list[str]]:
-    """-> (notes kept, notes dropped). A model-written note is dropped when it claims something the model cannot know:
-    the whole catalog, how many results a search returned, a missing live price, its own filtering, or a product that
-    is not a pick. Most failed claims of official runs 5 and 6 were such notes. The notes that matter (budget applied,
-    over-budget picks, unmet requirements, declined instructions, price snapshot) are written by code."""
+    """-> (notes kept, notes dropped). A model-written note is kept only when it qualifies or declines a claim
+    (_QUALIFIES) and does not claim something the model cannot know: the whole catalog, how many results a search
+    returned, a missing live price, its own filtering or abilities, the screen, or a product that is not a pick. Most
+    failed claims of official runs 5 and 6 were such notes. The notes that matter (budget applied, over-budget picks,
+    unmet requirements, declined instructions, price snapshot, the result list) are written by code."""
     kept, dropped = [], []
     for c in caveats:
         m = _CATALOG_WIDE.search(c)
-        bad = (bool(m) and not _is_denied(c[:m.start()], m.start(), m.start())) or bool(search_count_claims(c, -1)) \
+        bad = not _QUALIFIES.search(c) or bool(_SELF_NOTE.search(c) and not _DECLINES_CLAIM.search(c)) or (bool(m) and not _is_denied(c[:m.start()], m.start(), m.start())) or bool(search_count_claims(c, -1)) \
             or bool(_LIVE_ABSENT.search(c) or _NON_PICK.search(c)) \
             or bool(_PROCESS_NOTE.search(c) and not _DECLINES_CLAIM.search(c)) \
             or any(d not in pick_ids for d in _DOC_ID.findall(c))
@@ -1795,6 +1856,7 @@ def finalize_node(state: AgentState) -> dict:
     parts = [spoken]
     if lines:
         parts.append("\n".join(lines))
+    raw_block = _results_block(state.get("tool_calls") or []) if _WANTS_RAW.search(state.get("transcript") or "") else ""
     if answer.get("comparison") or answer.get("recommendation"):
         block = "\n".join(f"- {c}" for c in answer.get("comparison") or [])
         if answer.get("recommendation"):
@@ -1803,6 +1865,8 @@ def finalize_node(state: AgentState) -> dict:
         parts.append("Comparison:\n" + block + (("\n\nWhat reviewers say online:\n" + "\n".join(reviews)) if reviews else ""))
     if caveats:
         parts.append("Notes:\n" + "\n".join(f"- {c}" for c in caveats))
+    if raw_block:
+        parts.append(raw_block)
     if answer.get("follow_up_question") and answer["follow_up_question"] not in spoken:
         parts.append(answer["follow_up_question"])
     final_text = check_output("\n\n".join(parts))
