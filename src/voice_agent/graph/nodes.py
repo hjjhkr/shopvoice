@@ -855,8 +855,8 @@ def retriever_node(state: AgentState) -> dict:
         # Only a listing that SAYS fragrance-free counts: "Tide Laundry Powder, 1.4 oz" says nothing, and picking it on
         # one try and not on the next made the agent volatile (task_success x0.3 in the official run of 2de77fb).
         require([r for r in evidence_rag if is_fragrance_free(r)],
-                "None of the matches found is listed as fragrance-free. Scented products are not recommended in their "
-                "place; the closest are listed as non-matches.",
+                "None of the matches found is listed as fragrance-free. Products whose listing does not say so are not "
+                "recommended in their place; the closest are listed as non-matches.",
                 "None of them is listed as fragrance-free.", is_fragrance_free)
     evidence_rag = evidence_rag[:max(6, want + 1)]
 
@@ -1072,8 +1072,8 @@ def _rule_answer(state: AgentState) -> AnswerDraft:
         spoken = (f"{_short_title(top['title'])} is {_money(top['price'])} in the {PRICE_SNAPSHOT} catalog"
                   + (f" and {_money(live)} live" if live is not None else "")
                   + f", which is above your {_money(c['max_price'])} budget. "
-                  + (f"{k} option{'s' if k != 1 else ''} within budget {'are' if k != 1 else 'is'} on screen."
-                     if (k := sum(1 for e in ok[1:want] if not e.get("budget_note"))) else "Details and sources are on screen."))
+                  + ("Options within your budget are also on screen."
+                     if any(not e.get("budget_note") for e in ok[1:want]) else "Details and sources are on screen."))
     elif (top.get("live") or {}).get("price") is not None and (top.get("named") or state["intent"]["task"] == "price_availability_check"):
         live = top["live"]                # a price lookup: say both prices, the live one with its shop
         shop = re.sub(r"^https?://(www\.)?|/.*$", "", live.get("url") or "")

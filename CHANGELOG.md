@@ -6,6 +6,25 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-11-30 · Steadier answers: the right kind of product, notes in fixed words
+
+Pull request [#24](https://github.com/hjjhkr/shopvoice/pull/24). Details in
+[eval/proofagent/IMPROVEMENTS.md](eval/proofagent/IMPROVEMENTS.md), problems 11 to 13.
+
+### Fixed
+
+- **A similar product is no longer recommended as the requested one.** A "fragrance-free dye catcher" was offered as a
+  laundry detergent. Only the requested kind or a listed synonym can be a pick; others are listed as the closest
+  non-matches.
+- **Claims about the whole catalog are blocked in code**, for example "the catalog does not show ..." or "not a catalog
+  item". The agent only sees search results.
+- **Two fixed notes are written by code, in the same words every time:** quoted instructions were not followed, and
+  "Budget applied: under $X". When the model wrote them, one answer to a question had them and the next did not.
+- **Note wording:** products that do not say "fragrance-free" are no longer called "scented", and the "N options
+  within budget" count is gone.
+
+---
+
 ## 2026-11-30 · Same question, same answer
 
 Pull request [#23](https://github.com/hjjhkr/shopvoice/pull/23). Details in
