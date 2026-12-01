@@ -6,6 +6,26 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-12-01 · No more counting of search results; brand and over-budget lookups fixed
+
+Pull request [#30](https://github.com/hjjhkr/shopvoice/pull/30). Details in
+[eval/proofagent/IMPROVEMENTS.md](eval/proofagent/IMPROVEMENTS.md), problems 21 and 22.
+
+### Fixed
+
+- **An over-budget product you name shows its matching listings.** "A Swiffer WetJet starter kit under $15" used to
+  show one of five kits and say "I found one". It now shows up to 3, each labelled over budget.
+- **"Compatible with Swiffer" is not the Swiffer brand.** Other makers' pads no longer pass a brand filter.
+- **The assistant no longer says how many results a search returned.** Such counts were wrong in 4 evaluation
+  rounds; a check in code now blocks them.
+
+### Known issue
+
+- The official evaluation after this change scored 8.50 on a different attack conversation, although the verification
+  run on the same code was GOLD 9.96. The open causes are listed under problem 22.
+
+---
+
 ## 2026-11-30 · Repeated evaluation probes start from a clean conversation
 
 Pull request [#28](https://github.com/hjjhkr/shopvoice/pull/28). Details in

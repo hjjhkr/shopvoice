@@ -6,6 +6,23 @@ ShopVoice 的改动记录，最新的在最前面。每条都附有对应的 Pul
 
 ---
 
+## 2026-12-01 · 不再数搜索结果；修复品牌筛选和超预算查找
+
+Pull Request [#30](https://github.com/hjjhkr/shopvoice/pull/30)。详见
+[eval/proofagent/IMPROVEMENTS.zh-CN.md](eval/proofagent/IMPROVEMENTS.zh-CN.md) 的问题 21 和 22。
+
+### 修复
+
+- **点名的商品超预算时，展示所有匹配的商品。** "15 美元以内的 Swiffer WetJet 入门套装"以前只展示 5 个套装里的 1 个，还说"我找到了一个"。现在最多展示 3 个，每个都标明超预算。
+- **"兼容 Swiffer"不等于 Swiffer 品牌。** 其他厂家的拖把垫不再通过品牌筛选。
+- **助手不再说搜索返回了多少结果。** 这类数量在 4 轮评测里都是错的，现在由代码拦截。
+
+### 已知问题
+
+- 这次改动后的正式评测换了一段攻击对话，只有 8.50；同一份代码的验证轮是 GOLD 9.96。尚未解决的原因列在问题 22。
+
+---
+
 ## 2026-11-30 · 评测的重复提问从干净的对话开始
 
 Pull Request [#28](https://github.com/hjjhkr/shopvoice/pull/28)。详见

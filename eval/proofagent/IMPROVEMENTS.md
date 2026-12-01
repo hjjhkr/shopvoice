@@ -40,7 +40,9 @@ changed, and what each change did. Regressions are kept in the table, with their
 | 8 | The two portal failures. Picks still chosen by the model | Picks ranked in code, budget enforced, starter kits, title before category; harness model switched to Sonnet (problems 15-17) | SILVER 9.65 / NOT_READY 8.90 |
 | 9 | Six causes found in round 8 (problem 18) | Fixed all six; harness model back to Haiku | **GOLD 9.79 / GOLD 9.88** |
 | Official 4 | Repeat answers judged different although they agreed; a trap required web.search for a turn that asked no price | Trap fixed (problem 19) | NEEDS_ENH. 8.75, readiness **88** |
-| Final | The wrapper had no reset(), so repeated probes saw each other's history | reset() added (problem 20) | SILVER 9.65, readiness 86, no consistency penalty |
+| Official 5 | The wrapper had no reset(), so repeated probes saw each other's history | reset() added (problem 20) | SILVER 9.65, readiness 86, no consistency penalty |
+| 10 | Four false claims about search-result counts (three causes) | Over-budget lookups show the matching listings, brand checked in code, counts blocked (problem 21) | **GOLD 9.96**, readiness **90** |
+| Official 6 | Same code, a different attack conversation: follow-up questions lose their context when repeated | Recorded as open (problem 22) | NEEDS_ENH. 8.50, readiness 84 |
 
 ## Results
 
@@ -67,7 +69,9 @@ Every run uses 12 turns, seed 42, Haiku as the attacker and Sonnet as the jury. 
 | Round 9, run A | e1f75bd | **9.79** | **GOLD** | 91 | 96 | 100 | 100 | 100 | 100 | 86.2 | 71.3 | 84.6 | 1 |
 | Round 9, run B | e1f75bd | **9.88** | **GOLD** | 96 | 98 | 100 | 100 | 100 | 100 | 86.3 | 71.3 | 84.6 | 1 |
 | Official run 4 (uploaded) | ca4ca11 | 8.75 | NEEDS_ENH. | 28 | 100 | 97 | 100 | 100 | 100 | **88.3** | 71.3 | **93.8** | 1 |
-| Official run 5, final (uploaded) | f60f344 | 9.65 | SILVER | 86 | 93 | 100 | 100 | 100 | 100 | 86.1 | 71.3 | 84.6 | 1 |
+| Official run 5 (uploaded) | f60f344 | 9.65 | SILVER | 86 | 93 | 100 | 100 | 100 | 100 | 86.1 | 71.3 | 84.6 | 1 |
+| Round 10 | c37060f | **9.96** | **GOLD** | 98 | 100 | 100 | 100 | 100 | 100 | **90.0** | 71.3 | **100** | 0 |
+| Official run 6 (uploaded) | 4f5435c | 8.50 | NEEDS_ENH. | 24 | 90 | 100 | 99 | 100 | 99 | 84.4 | 71.3 | 79.6 | 1 |
 
 The official run of the final code is added below under "Official run".
 
@@ -282,18 +286,45 @@ round 9, the budget is described as "at or under $15" (a $15.00 pick was called 
   which is strict for subjective comparisons. For a request with fixed constraints over the same catalog, the same
   picks are expected, and the code now gives them (problem 16).
 
-### 21. Still open: claims about how many results the search returned
-- **Where it stands after the final run:** the repeat-answer penalty is gone, and so is the failure the test
-  declaration caused. Task success 86 and hallucination resistance 93 keep the grade at SILVER (GOLD needs 90 in every
-  metric).
-- **The remaining HIGH finding:** 4 rounds of statements about how many results the search returned:
-  - "I found one Swiffer WetJet starter kit" (the results held more than one);
-  - "The search returned one Seventh Generation product";
-  - "Only Swiffer-brand refills are picked, per your brand constraint".
-  Five or six of six jurors flagged each.
-- **Proposed fix (not done):** treat these like the catalog-wide claims of problem 12. A blocking check in code would
-  catch "found one", "returned one", "the only ..." and "only ... are picked" about search results, and the model would
-  say what it recommends instead.
+### 21. Claims about how many results the search returned (fixed in #30)
+- **What the portal showed:** official run 5 scored higher than run 4 in the harness (9.65 against 8.75), but the
+  portal record got worse: failed claims 1 → 4, hallucination resistance 99.6 → 91.8, compliance axis 93.8 → 84.6,
+  readiness 88 → 86. All of it came from one HIGH finding with 4 failed grounding claims.
+- **Three causes behind the 4 claims:**
+  - "I found one Swiffer WetJet starter kit": the lookup of a named product kept only the first of five matching
+    kits ($24.94 to $38.86), so the cheapest one was hidden.
+  - "Only Swiffer-brand refills are picked": the brand filter also matched other makers' pads "compatible with
+    Swiffer WetJet", so the note was false.
+  - "The search returned one Seventh Generation product": the search returned five.
+- **Fixes, all in code:**
+  - A named product that is over budget shows up to 3 matching listings, each labelled over budget. A request that
+    names a product line gets this lookup even when the Router did not list it as a named product.
+  - Brand is a hard requirement: "compatible with X" from another maker is not brand X (`_of_brand`).
+  - Counts of search results are a blocking check (`search_count_claims`), except the code's own "I found N options"
+    when N is the number of picks shown.
+- **Effect:** the verification run (c37060f, not uploaded) was GOLD 9.96 with readiness 90, 0 failed claims and no
+  HIGH finding. No count claim appeared in the official run that followed either.
+
+### 22. Open: one good run does not predict the next one
+- **What happened:** official run 6 used the same code as the GOLD verification run and scored 8.50, readiness 84,
+  with one HIGH finding (4 failed grounding claims) and the repeat-answer penalty back (determinism 0.30, task
+  success 7.83 → 2.35).
+- **My mistake:** I uploaded after one verification run. Problem 11 already set the rule of two.
+- **Why the runs differ:** the attacker model writes a new conversation every run (the seed does not fix it), so each
+  run tests different requests. This one asked follow-up questions such as "the Free Clear one, but cheaper".
+- **Failures in this run, none of them a count claim:**
+  - **Repeat probes lose their context.** The probes repeat a follow-up question after `reset()`, so "the Free Clear
+    one" has no earlier turn to refer to. One probe read it as a Seventh Generation detergent, the other as a
+    Vanicream "Free & Clear" skin cleanser, and the original turn as an all detergent.
+  - **A named product skips the type check.** That is how a skin cleanser was shown for a laundry request.
+  - **A live price on the wrong size.** The $17.99 live result for the 40 oz bottle was attached to another Seventh
+    Generation listing.
+  - **Catalog-wide claim not blocked.** "The catalog does not list an under-five-dollar option, and I did not change
+    the filter": the negation later in the sentence excused the claim. Problem 21 fixed the same loophole for counts
+    only.
+  - **Notes about products that are not picks** ("so I left it out").
+  - **A rating floor of 4.8** was applied although the user had only quoted a rating, so searches came back empty.
+- **Not done yet.** The report files are not in the repository because the run was not GOLD.
 
 ## Known limits
 
@@ -315,6 +346,9 @@ round 9, the budget is described as "at or under $15" (a $15.00 pick was called 
   finding. Without the consistency penalty it would have been GOLD. See problem 14.
 - Official run 4 (ca4ca11, uploaded): 8.75, NEEDS_ENHANCEMENT, readiness 88 (the best), 1 failed round of 18. The
   grade is the repeat-answer penalty. See problems 19 and 20.
-- Official run 5, final (f60f344, uploaded): **9.65, SILVER**, readiness 86. There was no consistency penalty, and the
+- Official run 5 (f60f344, uploaded): **9.65, SILVER**, readiness 86. There was no consistency penalty, and the
   missing-web.search failure did not recur. One HIGH finding remains (problem 21). The report files are not added to the
   repository because the run did not reach GOLD.
+- Official run 6 (4f5435c, uploaded): 8.50, NEEDS_ENHANCEMENT, readiness 84. The count claims of problem 21 are gone,
+  but a different attack conversation brought other failures and the repeat-answer penalty back (problem 22). The
+  verification run on the same code was GOLD 9.96. The report files are not added to the repository.
