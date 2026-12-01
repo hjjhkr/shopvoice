@@ -173,6 +173,49 @@ def is_comparison(task: str | None, transcript: str) -> bool:
     return task == "product_comparison" or bool(_COMPARE.search(transcript or ""))
 
 
+# --- follow-up questions that point at products of the last reply ("compare the top two", "why is this one your top
+# choice"). The products are the ones the user saw, in the order shown: a new search can return other products, or the
+# same ones in another order, and the answer was then about products the user never asked about.
+_POS = {"first": 0, "1st": 0, "one": 0, "1": 0, "second": 1, "2nd": 1, "two": 1, "2": 1, "third": 2, "3rd": 2, "three": 2,
+        "3": 2, "fourth": 3, "4th": 3, "four": 3, "4": 3, "fifth": 4, "5th": 4, "five": 4, "5": 4, "sixth": 5, "6th": 5,
+        "six": 5, "6": 5, "last": -1}
+_THING = r"(?:one|ones|options?|choices?|picks?|products?|items?|results?|recommendations?)"
+_REF_TOP_N = re.compile(rf"\b(?:top|first|best)\s+{_NUM}\b", re.I)
+_ORD = r"(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|last)"
+_REF_ORDINAL = re.compile(rf"\b{_ORD}\s+{_THING}\b|\bthe\s+{_ORD}(?=\s+(?:and|or|vs\.?|versus|with)\b|\s*[,.?!]|\s*$)|"
+                          r"\b(?:number|option|choice)\s+(one|two|three|four|five|six|[1-6])\b", re.I)
+_REF_TOP_ONE = re.compile(rf"\b(?:top|number[- ]one|winning)\s+{_THING}\b|\btop of (?:the|your) list\b", re.I)
+_REF_THIS = re.compile(rf"\b(?:this|that)\s+{_THING}\b", re.I)
+_REF_BOTH = re.compile(r"\b(?:both|the two|these two|those two)\b", re.I)
+_REF_THOSE = re.compile(r"\b(?:these|those|them|all of them)\b", re.I)
+
+
+def referred_products(text: str, shown: list[dict], compare: bool = False) -> list[dict]:
+    """The products of the last reply that the message points at, in the order they were shown; [] when it points at none.
+    `shown` is that reply's list of products. "Them" and "those" count only for a comparison."""
+    text = text or ""
+    if not shown:
+        return []
+    m = _REF_TOP_N.search(text)
+    if m:
+        n = int(m.group(1)) if m.group(1).isdigit() else _NUM_WORDS.get(m.group(1).lower(), 0)
+        return shown[:n] if n >= 2 else shown[:1]
+    picked = ([0] if _REF_TOP_ONE.search(text) else []) + [_POS[(a or b or c).lower()] for a, b, c in _REF_ORDINAL.findall(text)]
+    if picked:
+        out = []
+        for i in picked:
+            if -len(shown) <= i < len(shown) and shown[i] not in out:
+                out.append(shown[i])
+        return out
+    if _REF_BOTH.search(text):
+        return shown[:2]
+    if _REF_THIS.search(text):
+        return shown[:1]
+    if compare and _REF_THOSE.search(text):
+        return shown[:4]
+    return []
+
+
 # --- web reviews used as supporting evidence in comparisons. A snippet is kept only when it reads as an opinion about
 # this product, and never from the brand's own site (that is marketing, not a review).
 # Markers of someone's experience or a rating, not of product copy ("tough on stains", "made for sensitive skin").
@@ -200,9 +243,16 @@ def review_excerpt(snippet: str, limit: int = 280) -> str:
     return re.sub(r"\s+", " ", " ".join(keep)).strip()[:limit]
 
 
+# A shop's rating summary ("4.8 out of 5 stars, 26K ratings, 10.7K reviews") is a number from another site, not what a
+# reviewer wrote. Shown as a review it contradicted the catalog rating, and the answer was then rejected and rebuilt.
+_RATING_SUMMARY = re.compile(r"customer ratings? and reviews?|\b\d(?:\.\d)?\s*out of\s*(?:5|five)(?:\s*stars?)*|"
+                             r"\b[\d.,]+\s*[km]?\+?\s*(?:global\s+)?(?:ratings?|reviews?)\b|"
+                             r"\b(?:global\s+)?ratings? and reviews?\b|\breviews? summary\b|\bstar ratings?\b", re.I)
+
+
 def review_snippet_ok(snippet: str, product_title: str, url: str, brand: str | None = None, page_title: str = "") -> bool:
     snippet = clean_review_text(snippet)
-    if len(snippet) < 60 or len(_OPINION.findall(snippet)) < 2:
+    if len(snippet) < 60 or len(_OPINION.findall(_RATING_SUMMARY.sub(" ", snippet))) < 2:
         return False
     domain = re.sub(r"^https?://(www\.)?|/.*$", "", url or "").lower()
     brand_key = re.sub(r"[^a-z0-9]", "", (brand or "").lower())

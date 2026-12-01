@@ -6,6 +6,31 @@ What changed in ShopVoice, newest first. Each entry links to its pull request.
 
 ---
 
+## 2026-12-01 · Answers restored: the model picks again, follow-ups point at what you saw
+
+Pull request [#34](https://github.com/hjjhkr/shopvoice/pull/34). Details in
+[eval/proofagent/IMPROVEMENTS.md](eval/proofagent/IMPROVEMENTS.md), problem 25.
+
+### Fixed
+
+- **"Compare the top two" compares the two products you just saw.** It used to run a new search, could end up with
+  one product, and then showed no comparison and no reasons.
+- **"Why is this your top choice?" and "tell me more about the third one"** are answered about that product.
+- **One wrong detail no longer replaces the whole answer with template text.** Only the sentence the Critic objected
+  to is replaced.
+- **A shop's rating summary** ("4.8 out of 5 stars, 26K ratings") is no longer shown as a review.
+- **Misheard product words** ("paper tools") are read as the likely product, and the answer says what it assumed.
+
+### Changed
+
+- **The model chooses and orders the picks again.** For a short time the order was fixed by code so that a repeated
+  question got the same products. That put a party pack of guest towels first for "paper towels" and replaced the
+  model's wording whenever it disagreed. Budget, brand, product type and the other hard requirements are still
+  checked in code.
+- **Not evaluated with ProofAgent:** official evaluation 7 measured the code before this change.
+
+---
+
 ## 2026-12-01 · Fixes from official evaluation 6: over-budget picks, quoted ratings, scented products, mixed order requests
 
 Pull request [#32](https://github.com/hjjhkr/shopvoice/pull/32). Details in

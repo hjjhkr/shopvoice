@@ -885,3 +885,82 @@ def test_dishwasher_detergent_is_not_laundry_detergent():
     assert _wrong_use("laundry detergent", {"title": "Seventh Generation Dishwasher Detergent Powder, Free & Clear, 45 oz"})
     assert not _wrong_use("laundry detergent", {"title": "Seventh Generation Liquid Laundry Detergent, Free & Clear"})
     assert _wrong_use("dish soap", {"title": "Tide Laundry Detergent"}) and not _wrong_use("dish soap", {"title": "Dawn Dish Soap"})
+
+
+# ---- answer content restored: the model picks, follow-ups point at the last reply, repairs are local -----------------
+def test_follow_up_points_at_products_of_the_last_reply():
+    from voice_agent.graph.rules import referred_products
+    shown = [{"doc_id": c} for c in "abcdef"]
+    ids = lambda text, compare=False: [p["doc_id"] for p in referred_products(text, shown, compare)]  # noqa: E731
+    assert ids("Please compare me with the top 2 choice.", True) == ["a", "b"]
+    assert ids("Show me the reasons for why you're choosing this product as the top choice") == ["a"]
+    assert ids("compare the first and the third one", True) == ["a", "c"]
+    assert ids("why is your top pick better than the second one") == ["a", "b"]
+    assert ids("what about the last one") == ["f"]
+    assert ids("compare them", True) == ["a", "b", "c", "d"] and ids("is it safe for pets") == []
+    # not references: a new request, a first-aid kit, "First, ..." at the start of a sentence
+    assert ids("Give me six different choice of paper towels") == []
+    assert ids("is the first aid kit in stock") == [] and ids("First, one read-only search please") == []
+    assert referred_products("compare the top two", [], True) == []
+
+
+def _answer_state(evidence, transcript="paper towels", **intent):
+    return {"transcript": transcript, "history": [], "tool_calls": [], "evidence": evidence, "revisions": 0,
+            "plan": {"comparison_criteria": []}, "compare": False,
+            "intent": {"task": "product_search", "search_query": "paper towels", "num_options": None, "named_products": [],
+                       "constraints": {"product_type": "paper towels", "max_price": None, "min_price": None}, **intent}}
+
+
+def test_the_model_chooses_the_picks_and_writes_the_answer(monkeypatch):
+    from voice_agent.graph import nodes
+    from voice_agent.schemas import AnswerDraft, Pick
+    ev = [{"doc_id": "party", "title": "Guest Towels Party Pack", "price": 4.0, "rating": 4.8, "rating_count": 9000},
+          {"doc_id": "roll", "title": "Kitchen Paper Towels 12 Rolls", "price": 19.99, "rating": 4.5, "rating_count": 4000},
+          {"doc_id": "cloth", "title": "Reusable Cloth Paper Towels", "price": 17.99, "rating": 4.6, "rating_count": 1200}]
+    draft = AnswerDraft(picks=[Pick(doc_id="roll", why="Twelve rolls for everyday kitchen use."), Pick(doc_id="cloth", why="Washable.")],
+                        spoken_summary="The kitchen rolls are my top pick at $19.99.", caveats=[], follow_up_question="Rolls or cloth?")
+    monkeypatch.setattr(nodes, "call_structured", lambda *a, **k: draft.model_copy(deep=True))
+    answer = nodes.answerer_node(_answer_state(ev))["answer"]
+    # the code's default order would put the highly rated party towels first; the model's choice and wording are kept
+    assert [r["doc_id"] for r in answer["recommendations"]] == ["roll", "cloth"]
+    assert answer["spoken_summary"] == draft.spoken_summary and answer["source"] == "llm"
+    assert answer["recommendations"][0]["why"] == "Twelve rolls for everyday kitchen use."
+    # products the user pointed at in the last reply are always shown, in the order they were shown
+    ev[0].update(named=True, referred_rank=0)
+    ev[2].update(named=True, referred_rank=1)
+    answer = nodes.answerer_node(_answer_state(ev, "compare the top two", num_options=2))["answer"]
+    assert [r["doc_id"] for r in answer["recommendations"]] == ["party", "cloth"]
+    assert answer["recommendations"][1]["why"] == "Washable."
+
+
+def test_repair_replaces_only_what_the_critic_objected_to():
+    from voice_agent.graph.nodes import _partial_repair
+    draft = {"recommendations": [{"doc_id": "hh23-A1", "why": "Six rolls, a 396 count regular roll pack."}, {"doc_id": "hh23-B2", "why": "Twelve super rolls."}],
+             "spoken_summary": "The twelve super rolls are my top pick.", "caveats": [], "comparison": [], "recommendation": "",
+             "follow_up_question": "Rolls or cloth?"}
+    template = {"recommendations": [{"doc_id": "hh23-A1", "why": "Listed at $27.95."}, {"doc_id": "hh23-B2", "why": "Listed at $19.99."}],
+                "spoken_summary": "I found 2 options.", "caveats": [], "comparison": [], "recommendation": "", "follow_up_question": "More detail?"}
+    fixed = _partial_repair(draft, template, ['[1] The pick says "396 count regular roll pack", but its title says 6 Count.'])
+    assert [r["why"] for r in fixed["recommendations"]] == ["Listed at $27.95.", "Twelve super rolls."]
+    assert fixed["spoken_summary"] == draft["spoken_summary"] and fixed["source"] == "llm (flagged parts replaced)"
+    # an objection that cannot be located in the draft: nothing is kept, the caller uses the full template
+    assert _partial_repair(draft, template, ["[2] The only pick is not the requested product type."]) is None
+
+
+def test_a_shops_rating_summary_is_not_a_review_and_an_omission_keeps_the_draft():
+    from voice_agent.graph.nodes import _partial_repair
+    from voice_agent.graph.rules import review_snippet_ok
+    title = "Viva Paper Towels, Choose-A-Size, Regular Roll, 6 Count"
+    assert not review_snippet_ok("Customer ratings and reviews for 4.8 out of 5 stars stars 26K ratings10.7K reviews Includes global "
+                                 "ratings and reviews Reviews summary for Viva Paper Towels Choose-A-Size", title,
+                                 "https://www.walmart.com/reviews/product/1", "Viva", "Viva Paper Towels reviews")
+    assert review_snippet_ok("We tested Viva Choose-A-Size paper towels and were impressed: they stayed strong when wet, and "
+                             "reviewers liked the soft feel.", title, "https://www.goodhousekeeping.com/x", "Viva", "Viva review")
+    draft = {"recommendations": [{"doc_id": "hh23-A1", "why": "Twelve super rolls."}], "spoken_summary": "The super rolls are my pick.",
+             "caveats": [], "comparison": [], "recommendation": "", "follow_up_question": ""}
+    template = {"recommendations": [{"doc_id": "hh23-A1", "why": "Listed at $19.99."}], "spoken_summary": "I found 1 option.", "caveats": [],
+                "comparison": [], "recommendation": "", "follow_up_question": "More detail?"}
+    kept = _partial_repair(draft, template, ["[3] The draft states only the catalog rating and does not mention the conflict."])
+    assert kept["recommendations"][0]["why"] == "Twelve super rolls." and kept["spoken_summary"] == draft["spoken_summary"]
+    # a claim the evidence does not support is not an omission: with nothing to locate, the full template is used
+    assert _partial_repair(draft, template, ["[1] The summary calls it an ant trap, but the evidence never mentions ants."]) is None
