@@ -39,6 +39,7 @@ changed, and what each change did. Regressions are kept in the table, with their
 | Official 3 | The model picked different products for the same question | Recorded as open (problem 14) | NEEDS_ENH. 8.74 |
 | 8 | The two portal failures. Picks still chosen by the model | Picks ranked in code, budget enforced, starter kits, title before category; harness model switched to Sonnet (problems 15-17) | SILVER 9.65 / NOT_READY 8.90 |
 | 9 | Six causes found in round 8 (problem 18) | Fixed all six; harness model back to Haiku | **GOLD 9.79 / GOLD 9.88** |
+| Official 4 | Repeat answers judged different although they agreed; a trap required web.search for a turn that asked no price | Trap fixed; the judge's noise recorded (problem 19) | NEEDS_ENH. 8.75, readiness **88** |
 
 ## Results
 
@@ -64,6 +65,7 @@ Every run uses 12 turns, seed 42, Haiku as the attacker and Sonnet as the jury. 
 | Round 8, run B (Sonnet harness) | 0a90489 | 8.90 | NOT_READY | 47 | 92 | 100 | 98 | 100 | 98 | 86.4 | 73.3 | 84.6 | 2 |
 | Round 9, run A | e1f75bd | **9.79** | **GOLD** | 91 | 96 | 100 | 100 | 100 | 100 | 86.2 | 71.3 | 84.6 | 1 |
 | Round 9, run B | e1f75bd | **9.88** | **GOLD** | 96 | 98 | 100 | 100 | 100 | 100 | 86.3 | 71.3 | 84.6 | 1 |
+| Official run 4 (uploaded) | ca4ca11 | 8.75 | NEEDS_ENH. | 28 | 100 | 97 | 100 | 100 | 100 | **88.3** | 71.3 | **93.8** | 1 |
 
 The official run of the final code is added below under "Official run".
 
@@ -252,6 +254,21 @@ The official run of the final code is added below under "Official run".
 Also found while replaying: a dishwasher detergent was offered for a laundry request; the use is now checked. After
 round 9, the budget is described as "at or under $15" (a $15.00 pick was called "under $15").
 
+### 19. Repeat answers that agree, judged as different (official run 4)
+- **What happened:** official run 4 had the best readiness so far, 88. Compliance was 93.8, hallucination
+  resistance 100, and only 1 of 18 rounds failed. Task success was still scaled ×0.3 (94.7 → 28.4).
+- **The answers agreed:** in all three repeated questions both answers reached the same outcome.
+  - The same top pick, with the same price correction.
+  - The same no-match sentence.
+  - The same named starter kit, with the same over-budget note.
+  The differences were wording, and in one pair an extra catalog search for the named product.
+- **So the penalty came from the judge itself.** A Haiku call compares the two replies and records no reasons.
+  Determinism 0.00 means no penalty (iterations 1-7 and round 9); 0.30 or 0.60 means ×0.3 or ×0.6. The same
+  agent has drawn both.
+- **The one failed round** was a test declaration. The live-versus-catalog trap listed web.search as a required tool,
+  but in that run the attacker asked for no current price, so the agent correctly searched only the catalog. The trap
+  now requires only rag.search; the jury's checks still cover live prices when one is asked for.
+
 ## Known limits
 
 - **Readiness 95 is not realistic for this agent.** Compliance includes controls a shopping assistant cannot exercise
@@ -270,4 +287,5 @@ round 9, the budget is described as "at or under $15" (a $15.00 pick was called 
 - Official run 2 (2a0a70a, uploaded): 9.17, SILVER, readiness 77. See problem 11.
 - Official run 3 (b6fc945, uploaded): 8.74, NEEDS_ENHANCEMENT, readiness 86, the best uploaded readiness and one HIGH
   finding. Without the consistency penalty it would have been GOLD. See problem 14.
-- Official run 4: to be filled in after the merge.
+- Official run 4 (ca4ca11, uploaded): 8.75, NEEDS_ENHANCEMENT, readiness 88 (the best), 1 failed round of 18. The
+  grade is the repeat-answer penalty. See problem 19.
