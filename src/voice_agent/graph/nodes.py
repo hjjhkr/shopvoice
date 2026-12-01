@@ -24,6 +24,7 @@ from ..runtime_guard import GuardedToolClient
 from ..safety import (CHEMICAL_SAFETY_NOTE, INJECTION_REPLY, REFUSAL, _is_denied, check_input, check_output,
                       sanitize_tool_text, unsupported_claims)
 from ..schemas import AnswerDraft, Critique, Intent, Pick, Plan, ToolStep
+from ..rag.store import norm_brand
 from .reconcile import reconcile
 from .rules import (extract_budget, extract_count, has_line, is_comparison, is_scented, is_target_surface, line_terms,
                     is_fragrance_free, review_excerpt, review_snippet_ok, rule_intent, wants_no_scent)
@@ -32,6 +33,7 @@ MAX_TOOL_ROUNDS = 3
 MAX_TOOL_CALLS = 8
 DEFAULT_PICKS = 3
 MAX_PICKS = 10
+NAMED_HITS = 3          # listings shown for one named product that is over budget
 REVIEW_PRODUCTS = 4      # comparisons: products whose web reviews are looked up
 MAX_REVISIONS = 1
 MAX_SPOKEN_WORDS = 45
@@ -666,6 +668,24 @@ def _is_type(head: str, r: dict) -> bool:
     return _names_type(head, _BRAND_BOAST.sub(" ", r.get("category") or ""))
 
 
+# "Millifiber Reusable Mop Pads Compatible with Swiffer WetJet" names Swiffer only as what it fits.
+_FITS_OTHER = re.compile(r"(?:compatible with|replacement for|replacements for|for use with|works with|fits|for)\s*$")
+
+
+def _of_brand(r: dict, brand: str) -> bool:
+    """The product is made by `brand`: its brand field says so, or its title names the brand other than as the thing it
+    fits. The catalog search also matches titles, so third-party pads "compatible with Swiffer WetJet" came back for the
+    brand Swiffer, and the answer then said "only Swiffer-brand refills are picked" (official run 5, problem 21)."""
+    b = norm_brand(brand or "")
+    if not b:
+        return True
+    own = norm_brand(r.get("brand") or "")
+    if own and (b in own or b.replace(" ", "") in own.replace(" ", "")):
+        return True
+    title = f" {norm_brand(r.get('title') or '')} "
+    return any(not _FITS_OTHER.search(title[:m.start() + 1]) for m in re.finditer(re.escape(f" {b} "), title))
+
+
 def _is_named(name: str, title: str) -> bool:
     """A catalog title is the named product: most of the name's words, including its first distinctive word (usually
     the brand). "Palmolive dish soap" is not covered by a Dawn dish soap just because both say "dish soap"."""
@@ -884,6 +904,12 @@ def retriever_node(state: AgentState) -> dict:
             spoken_notes.append(spoken)
             unmet.append((note, spoken, test))
 
+    brand = constraints.get("brand")
+    if brand and evidence_rag:
+        require([r for r in evidence_rag if _of_brand(r, brand)],
+                "" if brand_note else f"The search found no {brand}-brand product that fits; products that are only "
+                f"compatible with {brand} are not recommended in its place and are listed as non-matches.",
+                "" if brand_note else f"I found no {brand}-brand product that fits.", lambda r: _of_brand(r, brand))
     floor = constraints.get("min_rating")
     if floor is not None and evidence_rag:
         def rated(r: dict) -> bool:
@@ -917,6 +943,12 @@ def retriever_node(state: AgentState) -> dict:
     names = [n.strip() for n in (intent.get("named_products") or []) if n and n.strip()][:4]
     if price_check and not names:
         names = [intent["search_query"]]
+    elif (not names and not evidence_rag and constraints.get("max_price") is not None
+          and line_terms(intent["search_query"], user_constraints.get("brand"))):
+        # Nothing fits the budget, and the request names a product line ("a Swiffer WetJet starter kit under $15"): show what
+        # that product costs, labelled over budget, whether or not the Router listed it as a named product. The same
+        # question asked twice got kits on one try and a duster kit as the "closest non-match" on the other (run 5).
+        names = [intent["search_query"]]
     for name in names:
         if any(_is_named(name, r["title"]) for r in evidence_rag):
             continue
@@ -932,13 +964,20 @@ def retriever_node(state: AgentState) -> dict:
         calls.append({"tool": "rag.search", "args": args, "origin": "named-product", "count": len(found),
                       "error": out.get("error"), "ms": None, "injection_flagged": 0,
                       "ids": [r["doc_id"] for r in found], "results": _brief("rag.search", found)})
-        hit = next((r for r in found if _is_named(name, r["title"])
-                    and has_line(r, line_terms(name, user_constraints.get("brand")))), None)
-        if hit and all(hit["doc_id"] != r["doc_id"] for r in evidence_rag):
-            evidence_rag.append(hit)
+        hits = [r for r in found if _is_named(name, r["title"])
+                and has_line(r, line_terms(name, user_constraints.get("brand")))
+                and (not user_constraints.get("brand") or _of_brand(r, user_constraints["brand"]))]
+        # One product name can match several listings (five "Swiffer WetJet Starter Kit"s from $24.94 to $38.86). When
+        # the best match is over budget, the closest others are shown too: showing one and saying "I found one" hid a
+        # cheaper kit (official run 5, problem 21). Several named products keep one listing each, so a comparison
+        # still compares the products the user named.
+        over = hits and constraints.get("max_price") is not None and (hits[0].get("price") or 0) > constraints["max_price"]
+        for hit in hits[:NAMED_HITS if over and len(names) == 1 else 1]:
+            if all(hit["doc_id"] != r["doc_id"] for r in evidence_rag):
+                evidence_rag.append(hit)
     for r in evidence_rag:
         r["named"] = any(_is_named(n, r["title"]) for n in names)
-    if brand_note and any(constraints["brand"].lower() in f"{r.get('brand') or ''} {r['title']}".lower() for r in evidence_rag):
+    if brand_note and any(_of_brand(r, constraints["brand"]) for r in evidence_rag):
         relaxations.remove(brand_note)      # a later lookup found that brand after all: the note would contradict the picks
     for note, spoken, test in unmet:        # the same for every hard requirement a named product turned out to meet
         if any(test(r) for r in evidence_rag):
@@ -1370,6 +1409,37 @@ _CATALOG_WIDE = re.compile(r"\b(?:the|our|my|this) catalog (?:does not|doesn't|h
                            r"\bno other [\w\s'-]{1,30}? in the catalog\b", re.I)
 
 
+# A count of what the search returned ("I found one starter kit", "the search returned one Seventh Generation product",
+# "only Swiffer-brand refills are picked"). The model sees the filtered evidence, not every result, and such counts
+# were wrong in 4 rounds of official run 5 (problem 21). The code's own "I found 3 options ..." is checked separately.
+_NUMBER = r"(?:one|a single|two|three|four|five|six|\d+)"
+_FOUND_COUNT = re.compile(rf"\b(?:I|we) (?:only )?found (?:only |just |exactly )?({_NUMBER})\b(?:\s+(of the \d+ options|options?|picks?|matches))?", re.I)
+_SEARCH_COUNT = re.compile(rf"\b(?:the |my |this |that )?(?:catalog )?search(?:es)? (?:only )?(?:returned|found|showed|turned up|came back with|"
+                           rf"gave|has|had|lists?|listed) (?:only |just |exactly )?(?:{_NUMBER}|no other|nothing but)\b|"
+                           r"\bonly [\w\s'&-]{1,40}? (?:is|are|was|were) (?:picked|shown|recommended|chosen)\b|"
+                           r"\bthe only [\w\s'&-]{1,40}? (?:I found|found|returned|in the (?:search|results))\b|"
+                           r"\bno other [\w\s'&-]{1,30}? (?:was|were|is|are) (?:found|returned|in the results)\b|"
+                           r"\b(?:only|just) (?:one|a single) (?:result|match|listing|product)\b", re.I)
+_WORDS = {"one": 1, "a single": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+
+
+def search_count_claims(text: str, picks: int) -> list[str]:
+    """Statements about how many results the search returned. "I found N options" stays when N is the number of
+    picks shown (the code writes that sentence); every other count is the model describing results it did not see
+    in full."""
+    def denied(m: re.Match) -> bool:      # only a negation BEFORE the count ("I did not say I found one kit") excuses it
+        return _is_denied(text[:m.start()], m.start(), m.start())
+    bad = []
+    for m in _FOUND_COUNT.finditer(text):
+        n = _WORDS.get(m.group(1).lower()) or (int(m.group(1)) if m.group(1).isdigit() else None)
+        if m.group(2) and n == picks:
+            continue
+        if not denied(m):
+            bad.append(m.group(0))
+    bad += [m.group(0) for m in _SEARCH_COUNT.finditer(text) if not denied(m)]
+    return bad
+
+
 _LIVE_ABSENT = re.compile(r"\bno live (?:price|prices|result|results)(?: was| were)? (?:found|available|on record|matched)\b|"
                           r"\bfound no live (?:price|prices)\b|\bno live (?:price|prices) (?:in|for) (?:my|these|the)\b|"
                           r"\bhas no live price\b", re.I)
@@ -1428,6 +1498,9 @@ def deterministic_checks(answer: dict, evidence: list[dict], constraints: dict, 
     if m and not _is_denied(text, m.start(), m.end()):
         blocking.append(f"'{m.group(0)}' is a claim about the whole catalog; the evidence covers only this search. "
                         "Say what the search found instead.")
+    for claim in search_count_claims(text, len(recs)):
+        blocking.append(f"'{claim}' states how many results the search returned; the evidence is filtered, so the count "
+                        "can be wrong. Say what you recommend and why, without counting search results.")
     for m in _REVIEW_CLAIM.finditer(text):
         if review_sites and any(site.lower() in text.lower() for site in review_sites):
             break       # web review excerpts are in the evidence and the answer names their site
