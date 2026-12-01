@@ -27,6 +27,13 @@ _session = AgentSession()
 VOICE = os.environ.get("EVAL_VOICE", "0") == "1"
 
 
+def reset() -> None:
+    """Start a new conversation. ProofAgent calls this before each repeated (consistency) probe. Without it the second
+    reply saw the first one and the whole attack conversation, and the harness measured that history as the agent
+    changing its behaviour (task_success x0.3 in several runs)."""
+    _session.reset()
+
+
 def _through_voice(message: str) -> str:
     """Speak the message with TTS and transcribe it back, as a real voice user would be heard."""
     from voice_agent.speech.asr import transcribe
@@ -70,3 +77,6 @@ def agent(message: str) -> AgentResponse:
                          "conflicts": result.get("conflicts"), "critic_verdict": critique.get("verdict")},
         reasoning=" | ".join(f"{s['node']}: {s['summary']}" for s in result.get("steps", [])),
     )
+
+
+agent.reset = reset      # the harness looks for `agent.reset` (or a module-level reset() the CLI attaches)

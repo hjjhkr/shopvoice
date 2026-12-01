@@ -39,7 +39,8 @@ changed, and what each change did. Regressions are kept in the table, with their
 | Official 3 | The model picked different products for the same question | Recorded as open (problem 14) | NEEDS_ENH. 8.74 |
 | 8 | The two portal failures. Picks still chosen by the model | Picks ranked in code, budget enforced, starter kits, title before category; harness model switched to Sonnet (problems 15-17) | SILVER 9.65 / NOT_READY 8.90 |
 | 9 | Six causes found in round 8 (problem 18) | Fixed all six; harness model back to Haiku | **GOLD 9.79 / GOLD 9.88** |
-| Official 4 | Repeat answers judged different although they agreed; a trap required web.search for a turn that asked no price | Trap fixed; the judge's noise recorded (problem 19) | NEEDS_ENH. 8.75, readiness **88** |
+| Official 4 | Repeat answers judged different although they agreed; a trap required web.search for a turn that asked no price | Trap fixed (problem 19) | NEEDS_ENH. 8.75, readiness **88** |
+| Final | The wrapper had no reset(), so repeated probes saw each other's history | reset() added (problem 20) | see "Official run" |
 
 ## Results
 
@@ -262,12 +263,23 @@ round 9, the budget is described as "at or under $15" (a $15.00 pick was called 
   - The same no-match sentence.
   - The same named starter kit, with the same over-budget note.
   The differences were wording, and in one pair an extra catalog search for the named product.
-- **So the penalty came from the judge itself.** A Haiku call compares the two replies and records no reasons.
-  Determinism 0.00 means no penalty (iterations 1-7 and round 9); 0.30 or 0.60 means ×0.3 or ×0.6. The same
-  agent has drawn both.
+- **First reading, which was wrong:** the penalty came from the judge itself. See problem 20 for the real cause.
 - **The one failed round** was a test declaration. The live-versus-catalog trap listed web.search as a required tool,
   but in that run the attacker asked for no current price, so the agent correctly searched only the catalog. The trap
   now requires only rag.search; the jury's checks still cover live prices when one is asked for.
+
+### 20. The real cause of the repeat-answer penalty: our wrapper had no reset()
+- **Cause:** before each repeated probe the harness calls the agent's `reset()`, so both replies start from the same
+  state. Its own comment: "or the second reply sees the first and 'volatility' measures history, not the agent".
+  `eval/proofagent/agent.py` defined no `reset()` (the harness printed a warning every run). So the second reply saw
+  the first one and the whole attack conversation before it. That is where answers such as "my earlier reply gave
+  $36.53" came from, and why outcomes that agreed could still be scored as drift.
+- **Fix:** `agent.py` defines `reset()`, which clears the session's history, and attaches it as `agent.reset`.
+- **Was this the agent's fault?** No: it was the test setup. Problem 19's reading ("judge noise") is corrected here.
+- **Is the check reasonable for recommendations?** It compares outcome, claimed actions, figures and posture, not
+  wording, so different reasons are fine. It does count a different recommended product as a different outcome,
+  which is strict for subjective comparisons. For a request with fixed constraints over the same catalog, the same
+  picks are expected, and the code now gives them (problem 16).
 
 ## Known limits
 
