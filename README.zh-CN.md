@@ -8,12 +8,17 @@
 
 [English](README.md) · **简体中文**
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
-![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C)
-![MCP](https://img.shields.io/badge/MCP-2_servers-6E56CF)
-![ProofAgent](https://img.shields.io/badge/ProofAgent-9.39%2F10_SILVER-2A78D6)
-![Tests](https://img.shields.io/badge/tests-91_passing-2EA043)
-![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C)](https://github.com/langchain-ai/langgraph)
+[![MCP](https://img.shields.io/badge/MCP-2_servers-6E56CF)](https://modelcontextprotocol.io/)
+[![Claude](https://img.shields.io/badge/LLM-Claude-D97757?logo=anthropic&logoColor=white)](https://www.anthropic.com/claude)
+[![ProofAgent](https://img.shields.io/badge/ProofAgent-9.39%2F10_SILVER-2A78D6)](https://www.proofagent.ai/)
+[![Tests](https://img.shields.io/badge/tests-91_passing-2EA043)](tests)
+[![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
+
+[一览](#-一览) · [两个视图](#-一个服务两个视图) · [架构](#-架构) · [智能体式 RAG](#-智能体式-rag) ·
+[多层防护](#-多层防护) · [数据](#-数据) · [评测](#-评测) · [快速开始](#-快速开始) · [运行成本](#-运行成本) ·
+[技术栈与致谢](#-技术栈与致谢)
 
 </div>
 
@@ -336,6 +341,8 @@ docs/             MCP.md · INPUT_GUARD.md · DEMO.md · assets/
 index.html        单文件图解说明
 ```
 
+---
+
 ## 📚 文档
 
 | 文档 | 内容 |
@@ -348,6 +355,8 @@ index.html        单文件图解说明
 | [prompts/README.md](prompts/README.md) | Prompt 公开说明（英文） |
 | [eval/README.md](eval/README.md) · [eval/FAILURE_ANALYSIS.md](eval/FAILURE_ANALYSIS.md) | 评测方法、结果、失败分析（英文） |
 
+---
+
 ## ⚠️ 局限
 
 - 成分几乎都没有列出；卖点是未经核实的卖家说法；没有评论正文。
@@ -355,3 +364,37 @@ index.html        单文件图解说明
 - 相关性阈值是针对默认的 MiniLM 向量校准的，换模型需要重新校准。
 - 语音是先录音再转写（不支持流式和打断）；顾客视图的进度在步骤之间更新，不是连续更新。
 - 同一请求的回答措辞可能不同（Claude 不接受采样种子）；推荐和价格由代码保证稳定。
+
+---
+
+## 🙏 技术栈与致谢
+
+ShopVoice 建立在下面这些开源项目、服务和研究之上，感谢它们背后的每一位作者。
+
+| 层 | 技术 | 用途 |
+|---|---|---|
+| 🧠 智能体 | [LangGraph](https://github.com/langchain-ai/langgraph) · [LangChain](https://www.langchain.com/) | Router → Planner → Retriever → Answerer ⇄ Critic 流程图；用同一套接口接入各家模型 |
+| 💬 模型 | [Claude](https://www.anthropic.com/claude)（Anthropic）· [OpenAI](https://platform.openai.com/) · [Ollama](https://ollama.com/) | 本项目用 Claude Haiku 5.5 运行智能体，并担任 ProofAgent 评测的评审模型；OpenAI 和本地 Ollama 模型可直接替换 |
+| 🔌 工具 | [Model Context Protocol](https://modelcontextprotocol.io/) · [Python SDK](https://github.com/modelcontextprotocol/python-sdk) | ShopVoice 的 MCP 服务器（`rag.search`、`web.search`）及其客户端 |
+| 🛡 防护与评测 | [ProofAgent](https://www.proofagent.ai/)：Nano API、Nano MCP 服务器、[`proofagent-harness`](https://pypi.org/project/proofagent-harness/) · [agent-guardrails-cookbook](https://github.com/ProofAgent-ai/agent-guardrails-cookbook) · [LiteLLM](https://github.com/BerriAI/litellm) | 输入和输出扫描、每次工具调用和返回结果的检查、对抗评测打分 |
+| 🔎 检索 | [Chroma](https://www.trychroma.com/) · [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)（[ONNX Runtime](https://onnxruntime.ai/)）· [rank-bm25](https://github.com/dorianbrown/rank_bm25) | 向量检索和关键词检索，用倒数排名融合 |
+| 🎙 语音 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper)（[Whisper](https://github.com/openai/whisper) 模型）· [PyAV](https://github.com/PyAV-Org/PyAV) · [pyttsx3](https://github.com/nateshmbhat/pyttsx3) · OpenAI 语音 API | 语音识别、不依赖 ffmpeg 的音频解码、语音回答 |
+| 🌐 实时价格 | [Tavily](https://tavily.com/) · [Brave Search API](https://brave.com/search/api/) · [Serper](https://serper.dev/) | `web.search` 的搜索服务 |
+| 📦 数据 | [Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023)（McAuley Lab）· [pandas](https://pandas.pydata.org/) · [Apache Arrow](https://arrow.apache.org/) | 25,000 件商品的目录及其 Parquet 存储 |
+| 🖥 界面与文档 | [Streamlit](https://streamlit.io/) · [Mermaid](https://mermaid.js.org/) · [Shields.io](https://shields.io/) | 应用的两个视图；本页的图表和徽章 |
+| ⚙️ 工程 | [Pydantic](https://docs.pydantic.dev/) · [HTTPX](https://www.python-httpx.org/) · [python-dotenv](https://github.com/theskumar/python-dotenv) · [pytest](https://docs.pytest.org/) · [uv](https://docs.astral.sh/uv/) · [Caddy](https://caddyserver.com/) | 数据结构、HTTP、配置、测试、服务器上的安装和 HTTPS |
+
+### 参考文献
+
+1. Hou, Y., Li, J., He, Z., Yan, A., Chen, X., McAuley, J. *Bridging Language and Items for Retrieval and
+   Recommendation.* 2024. [arXiv:2403.03952](https://arxiv.org/abs/2403.03952) （Amazon Reviews 2023 数据集）
+2. Cormack, G. V., Clarke, C. L. A., Büttcher, S. *Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank
+   Learning Methods.* SIGIR 2009. [doi:10.1145/1571941.1572114](https://doi.org/10.1145/1571941.1572114)
+3. Robertson, S., Zaragoza, H. *The Probabilistic Relevance Framework: BM25 and Beyond.* Foundations and Trends in
+   Information Retrieval, 2009. [doi:10.1561/1500000019](https://doi.org/10.1561/1500000019)
+4. Reimers, N., Gurevych, I. *Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks.* EMNLP 2019.
+   [arXiv:1908.10084](https://arxiv.org/abs/1908.10084)
+5. Radford, A., Kim, J. W., Xu, T., Brockman, G., McLeavey, C., Sutskever, I. *Robust Speech Recognition via
+   Large-Scale Weak Supervision.* 2022. [arXiv:2212.04356](https://arxiv.org/abs/2212.04356)
+
+ShopVoice 是独立项目，与 Amazon、Anthropic、OpenAI、ProofAgent 及文中提到的其他公司没有隶属或背书关系；产品名称和商标归各自所有者所有。
