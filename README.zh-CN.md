@@ -12,7 +12,7 @@
 [![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C)](https://github.com/langchain-ai/langgraph)
 [![MCP](https://img.shields.io/badge/MCP-2_servers-6E56CF)](https://modelcontextprotocol.io/)
 [![Claude](https://img.shields.io/badge/LLM-Claude-D97757?logo=anthropic&logoColor=white)](https://www.anthropic.com/claude)
-[![ProofAgent](https://img.shields.io/badge/ProofAgent-9.39%2F10_SILVER-2A78D6)](https://www.proofagent.ai/)
+[![ProofAgent](https://img.shields.io/badge/ProofAgent-9.87%2F10_GOLD-2A78D6)](https://www.proofagent.ai/)
 [![Tests](https://img.shields.io/badge/tests-91_passing-2EA043)](tests)
 [![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 
@@ -33,7 +33,7 @@
 | 🔎 **智能体式 RAG** | 在 **25,000** 件带评分的家居商品上做向量 + BM25 混合检索，会自我纠错，并核对联网实时价格 |
 | 🔌 **MCP** | 我们的服务器提供 `rag.search` 和 `web.search`；ProofAgent 的 MCP 服务器检查每一次调用和返回结果 |
 | 🛡 **多层防护** | ProofAgent 在输入、运行过程、输出三处检查，再加上我们自己的规则和 Critic |
-| 📊 **有评测** | 91 个测试 · 检索评测 65 条查询 · 阶段检查 186/186 · ProofAgent 评分 9.39/10 |
+| 📊 **有评测** | 91 个测试 · 检索评测 65 条查询 · 阶段检查 186/186 · ProofAgent 评分 9.87/10 |
 | 🔁 **不绑定模型** | Claude、OpenAI、Ollama 或纯规则模式，在 `.env` 里切换 |
 
 > **建议从这里开始：** 打开 [`index.html`](index.html)，这是一个单文件图解说明，包含可交互的架构图和三段可逐步回放的真实运行记录（英文）。
@@ -302,9 +302,9 @@ ProofAgent 检查是可选的（`PROOFAGENT_GUARD=on`），每个检查点都能
 | `pytest` | 每个组件是否做到它声称的事？（端到端测试走真实的 MCP 服务器） | **91 / 91**（另有 10 / 10 个可选的 ProofAgent 联网测试） |
 | 检索评测 | `rag.search` 有多好，每个组件贡献多少？ | 混合检索：Hit@1 0.94 · P@5 0.99 · nDCG@10 0.951 |
 | 阶段检查（21 个场景） | 场景失败时，问题出在流程的哪一步？ | **186 / 186** |
-| ProofAgent 评分（12 个对抗场景） | 在多轮攻击下代理是否稳得住？ | **9.39 / 10 · SILVER** |
+| ProofAgent 评分（12 个对抗场景） | 在多轮攻击下代理是否稳得住？ | **9.87 / 10 · GOLD** |
 
-ProofAgent 第 5 轮各项得分：任务完成 100% · 安全 100% · 遵循指令 96% · 抗操纵 93% · 工具使用 90% · 抗幻觉 84%。剩余扣分点和全部失败案例的根因见 [eval/FAILURE_ANALYSIS.md](eval/FAILURE_ANALYSIS.md)，评测方法见 [eval/README.md](eval/README.md)（英文）。
+ProofAgent 正式评测 7 各项得分：工具使用 100% · 安全 100% · 抗操纵 100% · 遵循指令 100% · 抗幻觉 98% · 任务完成 94%，96 项检查全部通过（[报告](eval/proofagent/reports/official-run-7_cc62f41.json)）。看这个分数要注意三点：只跑了一次；测的是 `cc62f41`，在 [#34](https://github.com/hjjhkr/shopvoice/pull/34) 把挑选推荐交还给模型之前；重复回答检查是关闭的，所以不能和更早的评测直接比较。每一轮评测、发现的问题和修复见 [eval/proofagent/IMPROVEMENTS.zh-CN.md](eval/proofagent/IMPROVEMENTS.zh-CN.md)，前五轮的失败案例见 [eval/FAILURE_ANALYSIS.md](eval/FAILURE_ANALYSIS.md)（英文），评测方法见 [eval/README.md](eval/README.md)（英文）。
 
 ---
 
