@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🛍️ ShopVoice
+# ShopVoice
 
 **An agentic voice-to-voice shopping assistant for household supplies**
 
@@ -16,39 +16,39 @@ Ask out loud, hear a grounded answer in under 15 seconds, and see every product 
 [![Tests](https://img.shields.io/badge/tests-91_passing-2EA043)](tests)
 [![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 
-[At a glance](#-at-a-glance) · [Two views](#-two-views-one-service) · [Architecture](#-architecture) ·
-[Agentic RAG](#-agentic-rag) · [Guardrails](#-guardrails-in-depth) · [Data](#-data) · [Evaluation](#-evaluation) ·
-[Quick start](#-quick-start) · [Built with](#-built-with) · [References](#references)
+[At a glance](#at-a-glance) · [Two views](#two-views-one-service) · [Architecture](#architecture) ·
+[Agentic RAG](#agentic-rag) · [Guardrails](#guardrails-in-depth) · [Data](#data) · [Evaluation](#evaluation) ·
+[Quick start](#quick-start) · [Built with](#built-with) · [References](#references)
 
 </div>
 
 ---
 
-## ✨ At a glance
+## At a glance
 
 | | |
 |---|---|
-| 🎙 **Voice in, voice out** | Whisper speech recognition, a spoken answer of at most 15 seconds, plus cards on screen |
-| 🧠 **Multi-agent LangGraph** | Router → Planner → Retriever → Answerer ⇄ Critic, each step logged and shown |
-| 🔎 **Agentic RAG** | hybrid vector + BM25 search over **25,000** household products with ratings, self-correction and live-price reconciliation |
-| 🔌 **MCP** | our server exposes `rag.search` and `web.search`; ProofAgent's MCP server checks every call and result |
-| 🛡 **Guardrails in depth** | ProofAgent at input, during the run and on output, plus our own rules and a Critic |
-| 📊 **Evaluated** | 91 tests · retrieval benchmark (65 queries) · 186/186 stage checks · ProofAgent scorecard 9.87/10 |
-| 🔁 **Model-agnostic** | Claude, OpenAI, Ollama or a rules-only mode, switched in `.env` |
+| **Voice in, voice out** | Whisper speech recognition, a spoken answer of at most 15 seconds, plus cards on screen |
+| **Multi-agent LangGraph** | Router → Planner → Retriever → Answerer ⇄ Critic, each step logged and shown |
+| **Agentic RAG** | hybrid vector + BM25 search over **25,000** household products with ratings, self-correction and live-price reconciliation |
+| **MCP** | our server exposes `rag.search` and `web.search`; ProofAgent's MCP server checks every call and result |
+| **Guardrails in depth** | ProofAgent at input, during the run and on output, plus our own rules and a Critic |
+| **Evaluated** | 91 tests · retrieval benchmark (65 queries) · 186/186 stage checks · ProofAgent scorecard 9.87/10 |
+| **Model-agnostic** | Claude, OpenAI, Ollama or a rules-only mode, switched in `.env` |
 
 > **Start here:** open [`index.html`](index.html), an illustrated single-file guide with an interactive architecture
 > diagram and three recorded runs you can step through.
 
 ---
 
-## 🖥 Two views, one service
+## Two views, one service
 
 The local app (`scripts/run_ui`) serves **one page with two renderings**, switched at the top. Both share the same
 conversation: any request asked in the Shopper view can be inspected step by step in the Developer view. A request runs
 in the background, so you can switch **while it is still running**: each view redraws the same live run twice a second
 (`src/voice_agent/ui/live.py`).
 
-| 🛍 **Shopper view**: what a customer sees | 🛠 **Developer view**: what we debug and grade |
+| **Shopper view**: what a customer sees | **Developer view**: what we debug and grade |
 |---|---|
 | A clean chat with product photos, prices, star ratings and "the listing says" claims. While the agent works, a progress checklist and **interim replies** appear as each step finishes, so 15-30 seconds never feels like a frozen screen. | Every node's intermediate result, the MCP tool-call table, ProofAgent verdicts, a guardrail checkpoint panel, the comparison table, citations and the evaluation evidence. |
 | <img src="docs/assets/shopper-progress.jpg" width="420" alt="Shopper view while working: progress checklist, interim replies and candidate previews"> | <img src="docs/assets/developer-blocked.jpg" width="420" alt="Developer view: the same request blocked at step 2 by the ProofAgent input guard"> |
@@ -77,7 +77,7 @@ updates; internal details (doc ids, tool names, guard categories) never reach th
 
 ---
 
-## 🏗 Architecture
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -179,7 +179,7 @@ sequenceDiagram
 
 ---
 
-## 🔎 Agentic RAG
+## Agentic RAG
 
 ```mermaid
 flowchart LR
@@ -251,7 +251,7 @@ match. Details: [eval/README.md](eval/README.md#retrieval-benchmark), results in
 
 ---
 
-## 🛡 Guardrails in depth
+## Guardrails in depth
 
 ```mermaid
 flowchart LR
@@ -299,7 +299,7 @@ ProofAgent checks are optional (`PROOFAGENT_GUARD=on`), configurable per checkpo
 
 ---
 
-## 📦 Data
+## Data
 
 **[Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023)** (McAuley Lab; Hou et al.,
 arXiv:2403.03952), category Health & Household → **Household Supplies**.
@@ -329,7 +329,7 @@ text (11 GB) is not used: ratings come with the metadata, and the assistant neve
 
 ---
 
-## 📊 Evaluation
+## Evaluation
 
 | Layer | What it answers | Result |
 |---|---|---|
@@ -348,7 +348,7 @@ and fix: [eval/proofagent/IMPROVEMENTS.md](eval/proofagent/IMPROVEMENTS.md). Fai
 
 ---
 
-## 🚀 Quick start
+## Quick start
 
 Python 3.10+. No system ffmpeg needed. Tested on Windows and macOS.
 
@@ -390,7 +390,7 @@ temperature is sent unless `LLM_TEMPERATURE` is set. See [.env.example](.env.exa
 
 ---
 
-## 🗂 Project layout
+## Project layout
 
 ```
 src/voice_agent/
@@ -411,7 +411,7 @@ index.html        illustrated single-file guide
 
 ---
 
-## 📚 Documentation
+## Documentation
 
 | Document | Content |
 |---|---|
@@ -425,7 +425,7 @@ index.html        illustrated single-file guide
 
 ---
 
-## ⚠️ Limitations
+## Limitations
 
 - Ingredients are almost never listed; listing claims are unverified seller wording; there is no review text.
 - Prices are a 2023 snapshot; live prices depend on what the search API returns, and shops are not vetted.
@@ -437,22 +437,22 @@ index.html        illustrated single-file guide
 
 ---
 
-## 🙏 Built with
+## Built with
 
 ShopVoice stands on the open-source projects, services and research below. Thank you to the people behind them.
 
 | Layer | Technology | Used for |
 |---|---|---|
-| 🧠 Agent | [LangGraph](https://github.com/langchain-ai/langgraph) · [LangChain](https://www.langchain.com/) | the Router → Planner → Retriever → Answerer ⇄ Critic graph; one model interface for every provider |
-| 💬 Models | [Claude](https://www.anthropic.com/claude) (Anthropic) · [OpenAI](https://platform.openai.com/) · [Ollama](https://ollama.com/) | Claude Haiku 5.5 runs the agent here and judges the ProofAgent evaluation; OpenAI and local Ollama models are drop-in alternatives |
-| 🔌 Tools | [Model Context Protocol](https://modelcontextprotocol.io/) · [Python SDK](https://github.com/modelcontextprotocol/python-sdk) | the ShopVoice MCP server (`rag.search`, `web.search`) and its client |
-| 🛡 Guardrails and evaluation | [ProofAgent](https://www.proofagent.ai/): Nano API, Nano MCP server, [`proofagent-harness`](https://pypi.org/project/proofagent-harness/) · [agent-guardrails-cookbook](https://github.com/ProofAgent-ai/agent-guardrails-cookbook) · [LiteLLM](https://github.com/BerriAI/litellm) | input and output scans, checks of every tool call and result, the adversarial scorecard |
-| 🔎 Retrieval | [Chroma](https://www.trychroma.com/) · [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) on [ONNX Runtime](https://onnxruntime.ai/) · [rank-bm25](https://github.com/dorianbrown/rank_bm25) | dense and sparse search, fused by reciprocal rank |
-| 🎙 Speech | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ([Whisper](https://github.com/openai/whisper) models on [CTranslate2](https://github.com/OpenNMT/CTranslate2)) · [PyAV](https://github.com/PyAV-Org/PyAV) · [pyttsx3](https://github.com/nateshmbhat/pyttsx3) · OpenAI audio API | speech recognition, audio decoding without ffmpeg, the spoken answer |
-| 🌐 Live prices | [Tavily](https://tavily.com/) · [Brave Search API](https://brave.com/search/api/) · [Serper](https://serper.dev/) | `web.search` providers |
-| 📦 Data | [Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023) (McAuley Lab) · [pandas](https://pandas.pydata.org/) · [Apache Arrow](https://arrow.apache.org/) | the 25,000-product catalog and its Parquet store |
-| 🖥 Interface and docs | [Streamlit](https://streamlit.io/) · [Mermaid](https://mermaid.js.org/) · [Shields.io](https://shields.io/) | both views of the app; the diagrams and badges on this page |
-| ⚙️ Tooling | [Pydantic](https://docs.pydantic.dev/) · [HTTPX](https://www.python-httpx.org/) · [python-dotenv](https://github.com/theskumar/python-dotenv) · [pytest](https://docs.pytest.org/) · [uv](https://docs.astral.sh/uv/) · [Caddy](https://caddyserver.com/) | schemas, HTTP, configuration, tests, install and HTTPS on the server |
+| Agent | [LangGraph](https://github.com/langchain-ai/langgraph) · [LangChain](https://www.langchain.com/) | the Router → Planner → Retriever → Answerer ⇄ Critic graph; one model interface for every provider |
+| Models | [Claude](https://www.anthropic.com/claude) (Anthropic) · [OpenAI](https://platform.openai.com/) · [Ollama](https://ollama.com/) | Claude Haiku 5.5 runs the agent here and judges the ProofAgent evaluation; OpenAI and local Ollama models are drop-in alternatives |
+| Tools | [Model Context Protocol](https://modelcontextprotocol.io/) · [Python SDK](https://github.com/modelcontextprotocol/python-sdk) | the ShopVoice MCP server (`rag.search`, `web.search`) and its client |
+| Guardrails and evaluation | [ProofAgent](https://www.proofagent.ai/): Nano API, Nano MCP server, [`proofagent-harness`](https://pypi.org/project/proofagent-harness/) · [agent-guardrails-cookbook](https://github.com/ProofAgent-ai/agent-guardrails-cookbook) · [LiteLLM](https://github.com/BerriAI/litellm) | input and output scans, checks of every tool call and result, the adversarial scorecard |
+| Retrieval | [Chroma](https://www.trychroma.com/) · [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) on [ONNX Runtime](https://onnxruntime.ai/) · [rank-bm25](https://github.com/dorianbrown/rank_bm25) | dense and sparse search, fused by reciprocal rank |
+| Speech | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ([Whisper](https://github.com/openai/whisper) models on [CTranslate2](https://github.com/OpenNMT/CTranslate2)) · [PyAV](https://github.com/PyAV-Org/PyAV) · [pyttsx3](https://github.com/nateshmbhat/pyttsx3) · OpenAI audio API | speech recognition, audio decoding without ffmpeg, the spoken answer |
+| Live prices | [Tavily](https://tavily.com/) · [Brave Search API](https://brave.com/search/api/) · [Serper](https://serper.dev/) | `web.search` providers |
+| Data | [Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023) (McAuley Lab) · [pandas](https://pandas.pydata.org/) · [Apache Arrow](https://arrow.apache.org/) | the 25,000-product catalog and its Parquet store |
+| Interface and docs | [Streamlit](https://streamlit.io/) · [Mermaid](https://mermaid.js.org/) · [Shields.io](https://shields.io/) | both views of the app; the diagrams and badges on this page |
+| Tooling | [Pydantic](https://docs.pydantic.dev/) · [HTTPX](https://www.python-httpx.org/) · [python-dotenv](https://github.com/theskumar/python-dotenv) · [pytest](https://docs.pytest.org/) · [uv](https://docs.astral.sh/uv/) · [Caddy](https://caddyserver.com/) | schemas, HTTP, configuration, tests, install and HTTPS on the server |
 
 ---
 
