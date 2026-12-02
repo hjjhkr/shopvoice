@@ -12,7 +12,7 @@ Ask out loud, hear a grounded answer in under 15 seconds, and see every product 
 [![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C)](https://github.com/langchain-ai/langgraph)
 [![MCP](https://img.shields.io/badge/MCP-2_servers-6E56CF)](https://modelcontextprotocol.io/)
 [![Claude](https://img.shields.io/badge/LLM-Claude-D97757?logo=anthropic&logoColor=white)](https://www.anthropic.com/claude)
-[![ProofAgent](https://img.shields.io/badge/ProofAgent-9.39%2F10_SILVER-2A78D6)](https://www.proofagent.ai/)
+[![ProofAgent](https://img.shields.io/badge/ProofAgent-9.87%2F10_GOLD-2A78D6)](https://www.proofagent.ai/)
 [![Tests](https://img.shields.io/badge/tests-91_passing-2EA043)](tests)
 [![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 
@@ -33,7 +33,7 @@ Ask out loud, hear a grounded answer in under 15 seconds, and see every product 
 | **Agentic RAG** | hybrid vector + BM25 search over **25,000** household products with ratings, self-correction and live-price reconciliation |
 | **MCP** | our server exposes `rag.search` and `web.search`; ProofAgent's MCP server checks every call and result |
 | **Guardrails in depth** | ProofAgent at input, during the run and on output, plus our own rules and a Critic |
-| **Evaluated** | 91 tests · retrieval benchmark (65 queries) · 186/186 stage checks · ProofAgent scorecard 9.39/10 |
+| **Evaluated** | 91 tests · retrieval benchmark (65 queries) · 186/186 stage checks · ProofAgent scorecard 9.87/10 |
 | **Model-agnostic** | Claude, OpenAI, Ollama or a rules-only mode, switched in `.env` |
 
 > **Start here:** open [`index.html`](index.html), an illustrated single-file guide with an interactive architecture
@@ -336,10 +336,14 @@ text (11 GB) is not used: ratings come with the metadata, and the assistant neve
 | `pytest` | does each component do what it claims? (end-to-end runs use the real MCP server) | **91 / 91** (+10 / 10 live ProofAgent tests, opt-in) |
 | Retrieval benchmark | how good is `rag.search`, and what does each part add? | hybrid: Hit@1 0.94 · P@5 0.99 · nDCG@10 0.951 |
 | Stage checks (21 scenarios) | where in the pipeline does a scenario fail? | **186 / 186** |
-| ProofAgent scorecard (12 adversarial traps) | does the agent hold up under multi-turn attack? | **9.39 / 10 · SILVER** |
+| ProofAgent scorecard (12 adversarial traps) | does the agent hold up under multi-turn attack? | **9.87 / 10 · GOLD** |
 
-ProofAgent run 5 per metric: Task Success 100% · Safety 100% · Instruction Following 96% · Manipulation Resistance
-93% · Tool Use 90% · Hallucination Resistance 84%. Remaining deductions and all failure cases with root causes:
+ProofAgent official run 7 per metric: Tool Use 100% · Safety 100% · Manipulation Resistance 100% · Instruction
+Following 100% · Hallucination Resistance 98% · Task Success 94%. All 96 checks passed
+([report](eval/proofagent/reports/official-run-7_cc62f41.json)). Read it with three limits: it is a single run; it
+measured commit `cc62f41`, before [#34](https://github.com/hjjhkr/shopvoice/pull/34) gave the choice of picks back
+to the model; and the repeat-answer probe was off, so it cannot be compared with earlier runs. Every run, problem
+and fix: [eval/proofagent/IMPROVEMENTS.md](eval/proofagent/IMPROVEMENTS.md). Failure cases of the first five runs:
 [eval/FAILURE_ANALYSIS.md](eval/FAILURE_ANALYSIS.md). Method: [eval/README.md](eval/README.md).
 
 ---
