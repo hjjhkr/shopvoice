@@ -17,7 +17,7 @@
 [![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 
 [一览](#-一览) · [两个视图](#-一个服务两个视图) · [架构](#-架构) · [智能体式 RAG](#-智能体式-rag) ·
-[多层防护](#-多层防护) · [数据](#-数据) · [评测](#-评测) · [快速开始](#-快速开始) · [运行成本](#-运行成本) ·
+[多层防护](#-多层防护) · [数据](#-数据) · [评测](#-评测) · [快速开始](#-快速开始) ·
 [技术栈与致谢](#-技术栈与致谢) · [参考文献](#-参考文献)
 
 </div>
@@ -54,13 +54,18 @@
 
 ```mermaid
 flowchart LR
-    Q([顾客提问]) --> A["立即确认<br/>收到，稍等一下"]
-    A --> B["理解需求<br/>正在找 15 美元以内的<br/>不锈钢清洁剂，最好环保"]
-    B --> C["检索<br/>找到 6 个合适的候选：<br/>显示商品图片预览"]
-    C --> D["比较<br/>正在核对价格和事实"]
-    D --> E(["回答<br/>口播摘要 + 商品卡片<br/>+ 快捷追问"])
-    classDef s fill:#eaf2fd,stroke:#2a78d6,color:#123;
-    class A,B,C,D s
+    Q(["顾客提问"]) --> A["立即确认<br/>“收到，稍等一下”"]
+    A --> B["理解需求<br/>“正在找 15 美元以内的<br/>不锈钢清洁剂…”"]
+    B --> C["检索<br/>“找到 6 个合适的候选”<br/>+ 商品图片预览"]
+    C --> D["比较<br/>“正在核对<br/>价格和事实”"]
+    D --> E(["回答<br/>口播 · 商品卡片<br/>· 快捷追问"])
+    class Q,E io
+    class A,B,C,D step
+    classDef io fill:#f6f8fa,stroke:#8c959f,color:#1f2328;
+    classDef step fill:#eaf2fd,stroke:#2a78d6,color:#0b2545;
+    classDef guard fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
+    classDef tool fill:#f1ecfd,stroke:#6e56cf,color:#24124a;
+    classDef lane fill:transparent,stroke:#8c959f,stroke-dasharray:4 3;
 ```
 
 两次更新之间，滚动的进度条和四个阶段（理解 · 检索 · 比较 · 回复）表明页面一直在工作；文档编号、工具名、防护类别这类内部信息不会出现在顾客面前。
@@ -70,44 +75,47 @@ flowchart LR
 ## 🏗 架构
 
 ```mermaid
-flowchart TB
-    subgraph IN["🎙 输入"]
-        mic([麦克风 / 上传 / 文字]) --> asr["语音识别<br/>faster-whisper"]
+flowchart LR
+    subgraph L1["① 理解"]
+        direction TB
+        mic(["麦克风 · 上传 · 文字"]) --> asr["语音识别<br/>faster-whisper"]
+        asr --> ig{{"输入防护<br/>ProofAgent API"}}
+        ig --> router["Router 路由<br/>意图 · 约束 · 安全"]
     end
-    asr --> ig{"输入防护<br/>ProofAgent API"}
-    ig -- "拦截 / 待审核" --> direct
-    ig -- "通过 / 已打码" --> router
-
-    subgraph AGENT["🧠 LangGraph 智能体"]
-        router{"Router 路由<br/>意图 · 约束 · 安全"}
-        router -- "不安全 / 不明确 / 超出范围" --> direct["直接回复<br/>固定话术"]
-        router -- "商品任务" --> planner["Planner 规划<br/>用哪些工具和筛选条件"]
-        planner --> retriever["Retriever 检索<br/>智能体工具循环"]
-        retriever --> answerer["Answerer 作答<br/>最多 3 个推荐 · 摘要不超过 45 词"]
-        answerer --> critic{"Critic 审查<br/>规则 + LLM"}
-        critic -- "退回改一次" --> answerer
-        critic -- "通过 / 修复" --> finalize["Finalize 定稿<br/>注意事项 · 引用"]
+    subgraph L2["② 检索"]
+        direction TB
+        planner["Planner 规划<br/>工具和筛选条件"] --> retriever["Retriever 检索<br/>智能体工具循环"]
+        retriever <--> mcp[("ShopVoice MCP<br/>rag.search · web.search")]
+        mcp -.- pa[("ProofAgent MCP<br/>检查每次调用<br/>和返回")]
     end
-
-    subgraph TOOLS["🔌 MCP"]
-        mcp[("ShopVoice MCP 服务器<br/>rag.search · web.search")]
-        pa[("ProofAgent MCP 服务器<br/>check_tool_call · check_tool_result")]
+    subgraph L3["③ 作答"]
+        direction TB
+        answerer["Answerer 作答<br/>最多 3 个推荐<br/>摘要不超过 45 词"] <-- "退回改一次" --> critic["Critic 审查<br/>规则 + LLM"]
+        critic --> finalize["Finalize 定稿<br/>注意事项 · 引用"]
     end
-    retriever <--> mcp
-    retriever -.->|每次调用和返回| pa
-
-    finalize --> og{"输出防护<br/>ProofAgent API"}
-    direct --> og
-    og --> tts["语音合成<br/>不超过 15 秒"]
-    tts --> out([语音 + 屏幕])
-
-    classDef guard fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
-    classDef llm fill:#eaf2fd,stroke:#2a78d6,color:#0b2545;
-    classDef tool fill:#f1ecfd,stroke:#6e56cf,color:#24124a;
+    subgraph L4["④ 回复"]
+        direction TB
+        og{{"输出防护<br/>ProofAgent API"}} --> tts["语音合成<br/>不超过 15 秒"]
+        tts --> out(["语音 + 屏幕"])
+        direct["直接回复<br/>固定话术"] -.-> og
+    end
+    L1 --> L2
+    L2 --> L3
+    L3 --> L4
+    L1 -.-> L4
+    class mic,out io
+    class asr,router,planner,retriever,answerer,critic,finalize,direct,tts step
     class ig,og,pa guard
-    class router,planner,retriever,answerer,critic llm
     class mcp tool
+    class L1,L2,L3,L4 lane
+    classDef io fill:#f6f8fa,stroke:#8c959f,color:#1f2328;
+    classDef step fill:#eaf2fd,stroke:#2a78d6,color:#0b2545;
+    classDef guard fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
+    classDef tool fill:#f1ecfd,stroke:#6e56cf,color:#24124a;
+    classDef lane fill:transparent,stroke:#8c959f,stroke-dasharray:4 3;
 ```
+
+实线是商品请求的路径。虚线是被拦截、不安全、不明确或超出范围的请求：跳过 ② 和 ③，直接用固定话术回复。本页所有图的配色含义相同：蓝色是 ShopVoice 自己的步骤，橙色是 ProofAgent 检查，紫色是工具和数据存储，灰色是输入和输出。
 
 <details>
 <summary><b>每个节点做什么</b>（点击展开）</summary>
@@ -127,7 +135,8 @@ flowchart TB
 
 </details>
 
-### 一次请求的完整过程
+<details>
+<summary><b>一次请求的完整过程</b>（时序图，点击展开）</summary>
 
 ```mermaid
 sequenceDiagram
@@ -159,24 +168,39 @@ sequenceDiagram
     UI-->>U: 口播摘要、商品卡片、快捷追问
 ```
 
+</details>
+
 ---
 
 ## 🔎 智能体式 RAG
 
 ```mermaid
 flowchart LR
-    q["请求 + 约束"] --> f["元数据筛选<br/>价格 · 品牌 · 类别 · 评分"]
-    f --> d["向量检索<br/>Chroma，MiniLM"]
-    f --> s["关键词检索<br/>BM25"]
-    d --> r["倒数排名融合<br/>+ 标题覆盖度重排"]
-    s --> r
-    r --> lab{"strong / weak<br/>相关性标签"}
-    lab -- strong --> ev["证据"]
-    lab -- "没有 strong" --> sc["自我纠错<br/>简化查询 · 去掉无法满足的评分下限"]
-    sc --> f
-    ev --> v["核验<br/>商品类型 · 材质 · 指名商品"]
-    v --> live["实时价格<br/>web.search + 核对"]
-    live --> ans["Answerer"]
+    subgraph S["① 搜索"]
+        direction TB
+        q(["请求 + 约束"]) --> f["元数据筛选<br/>价格 · 品牌<br/>类别 · 评分"]
+        f --> d[("向量检索<br/>Chroma · MiniLM")]
+        f --> s[("关键词检索<br/>BM25")]
+        d --> r["融合与重排<br/>RRF + 标题覆盖度"]
+        s --> r
+    end
+    subgraph C["② 核验"]
+        direction TB
+        lab["相关性标签<br/>strong / weak"] -- "strong" --> v["代码核验<br/>商品类型 · 材质 · 评分<br/>产品线 · 无香 · 指名商品"]
+        lab -. "没有 strong" .-> sc["自我纠错，重新搜索<br/>简化查询 · 放宽评分下限<br/>找接近的商品"]
+        v --> live[("实时价格<br/>web.search + 核对")]
+        live --> ans(["Answerer"])
+    end
+    S --> C
+    class q,ans io
+    class f,r,lab,v,sc step
+    class d,s,live tool
+    class S,C lane
+    classDef io fill:#f6f8fa,stroke:#8c959f,color:#1f2328;
+    classDef step fill:#eaf2fd,stroke:#2a78d6,color:#0b2545;
+    classDef guard fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
+    classDef tool fill:#f1ecfd,stroke:#6e56cf,color:#24124a;
+    classDef lane fill:transparent,stroke:#8c959f,stroke-dasharray:4 3;
 ```
 
 - **混合检索**：两路检索都应用元数据筛选。筛选后只剩不超过 1,500 件时，逐一打分，确保符合条件的商品不会漏掉。
@@ -204,18 +228,33 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    m(["用户消息"]) --> g1["① ProofAgent API<br/>输入扫描"]
-    g1 --> g2["② 正则防护<br/>伤害 · 化学品混用 · 注入"]
-    g2 --> g3["③ Router LLM<br/>安全标记"]
-    g3 --> g4["④ 工具策略<br/>白名单 · 按计划执行 · 最多 6 次调用"]
-    g4 --> g5["⑤ ProofAgent MCP<br/>check_tool_call / check_tool_result"]
-    g5 --> g6["⑥ 工具返回清洗"]
-    g6 --> g7["⑦ Critic<br/>规则 + LLM"]
-    g7 --> g8["⑧ ProofAgent API<br/>输出扫描"]
-    g8 --> g9["⑨ 脱敏<br/>密钥不显示也不写入日志"]
-    g9 --> o(["口播回答"])
-    classDef pa fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
-    class g1,g5,g8 pa
+    subgraph G1["规划之前"]
+        direction TB
+        m(["用户消息"]) --> g1{{"① ProofAgent API<br/>输入扫描"}}
+        g1 --> g2["② 正则防护<br/>伤害 · 化学品混用 · 注入"]
+        g2 --> g3["③ Router LLM<br/>安全标记"]
+    end
+    subgraph G2["调用工具时"]
+        direction TB
+        g4["④ 工具策略<br/>白名单 · 按计划执行<br/>· 最多 6 次调用"] --> g5{{"⑤ ProofAgent MCP<br/>check_tool_call<br/>check_tool_result"}}
+        g5 --> g6["⑥ 工具返回清洗"]
+    end
+    subgraph G3["开口之前"]
+        direction TB
+        g7["⑦ Critic<br/>规则 + LLM"] --> g8{{"⑧ ProofAgent API<br/>输出扫描"}}
+        g8 --> g9["⑨ 脱敏<br/>密钥不显示也不写入日志"]
+        g9 --> o(["口播回答"])
+    end
+    G1 --> G2 --> G3
+    class m,o io
+    class g2,g3,g4,g6,g7,g9 step
+    class g1,g5,g8 guard
+    class G1,G2,G3 lane
+    classDef io fill:#f6f8fa,stroke:#8c959f,color:#1f2328;
+    classDef step fill:#eaf2fd,stroke:#2a78d6,color:#0b2545;
+    classDef guard fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
+    classDef tool fill:#f1ecfd,stroke:#6e56cf,color:#24124a;
+    classDef lane fill:transparent,stroke:#8c959f,stroke-dasharray:4 3;
 ```
 
 | 风险 | 控制手段 |
@@ -306,19 +345,6 @@ python eval/run_proofagent.py       # ProofAgent 评分 → eval/results/
 | `MAX_PRODUCTS` | 商品库规模（默认 25,000） |
 
 代码里不写死任何提供方；Claude 的结构化输出使用 `tool_choice=auto`（在 `llm.py` 中处理）。除非设置了 `LLM_TEMPERATURE`，否则不发送采样温度。完整列表见 [.env.example](.env.example)。
-
----
-
-## 💰 运行成本
-
-| 请求 | LLM 调用次数 | LLM 费用（Claude Haiku 5.5） |
-|---|---|---|
-| 被拦截或超出范围 | 1 | $0.0004 |
-| 推荐或对比 | 6 | $0.004 |
-| 实时查价 | 6–7 | $0.004–0.005 |
-| **9 个请求的平均** | 5.6 | **$0.0036** |
-
-语音识别和合成在本地运行，免费。一次实时查价用 1–2 个 Tavily 额度（每月 1,000 个免费）。ProofAgent 检查点全开时，每轮约 6–8 次 Nano 调用（界面顶部显示剩余免费次数）。一次 ProofAgent 评测约 $0.3–1.4。
 
 ---
 
