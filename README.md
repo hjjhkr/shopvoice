@@ -18,7 +18,7 @@ Ask out loud, hear a grounded answer in under 15 seconds, and see every product 
 
 [At a glance](#-at-a-glance) · [Two views](#-two-views-one-service) · [Architecture](#-architecture) ·
 [Agentic RAG](#-agentic-rag) · [Guardrails](#-guardrails-in-depth) · [Data](#-data) · [Evaluation](#-evaluation) ·
-[Quick start](#-quick-start) · [Cost](#-running-cost) · [Built with](#-built-with) · [References](#-references)
+[Quick start](#-quick-start) · [Cost](#-running-cost) · [Built with](#-built-with) · [References](#references)
 
 </div>
 
@@ -426,7 +426,7 @@ ShopVoice stands on the open-source projects, services and research below. Thank
 
 ---
 
-## 📖 References
+## References
 
 **Dataset**
 
