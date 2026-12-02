@@ -17,8 +17,8 @@ Ask out loud, hear a grounded answer in under 15 seconds, and see every product 
 [![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 
 [At a glance](#-at-a-glance) · [Two views](#-two-views-one-service) · [Architecture](#-architecture) ·
-[Agentic RAG](#-agentic-rag) · [Guardrails](#-guardrails-in-depth) · [Data](#-data) ·
-[Evaluation](#-evaluation) · [Quick start](#-quick-start) · [Cost](#-running-cost) · [Built with](#-built-with)
+[Agentic RAG](#-agentic-rag) · [Guardrails](#-guardrails-in-depth) · [Data](#-data) · [Evaluation](#-evaluation) ·
+[Quick start](#-quick-start) · [Cost](#-running-cost) · [Built with](#-built-with) · [References](#-references)
 
 </div>
 
@@ -418,24 +418,54 @@ ShopVoice stands on the open-source projects, services and research below. Thank
 | 🔌 Tools | [Model Context Protocol](https://modelcontextprotocol.io/) · [Python SDK](https://github.com/modelcontextprotocol/python-sdk) | the ShopVoice MCP server (`rag.search`, `web.search`) and its client |
 | 🛡 Guardrails and evaluation | [ProofAgent](https://www.proofagent.ai/): Nano API, Nano MCP server, [`proofagent-harness`](https://pypi.org/project/proofagent-harness/) · [agent-guardrails-cookbook](https://github.com/ProofAgent-ai/agent-guardrails-cookbook) · [LiteLLM](https://github.com/BerriAI/litellm) | input and output scans, checks of every tool call and result, the adversarial scorecard |
 | 🔎 Retrieval | [Chroma](https://www.trychroma.com/) · [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) on [ONNX Runtime](https://onnxruntime.ai/) · [rank-bm25](https://github.com/dorianbrown/rank_bm25) | dense and sparse search, fused by reciprocal rank |
-| 🎙 Speech | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ([Whisper](https://github.com/openai/whisper) models) · [PyAV](https://github.com/PyAV-Org/PyAV) · [pyttsx3](https://github.com/nateshmbhat/pyttsx3) · OpenAI audio API | speech recognition, audio decoding without ffmpeg, the spoken answer |
+| 🎙 Speech | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ([Whisper](https://github.com/openai/whisper) models on [CTranslate2](https://github.com/OpenNMT/CTranslate2)) · [PyAV](https://github.com/PyAV-Org/PyAV) · [pyttsx3](https://github.com/nateshmbhat/pyttsx3) · OpenAI audio API | speech recognition, audio decoding without ffmpeg, the spoken answer |
 | 🌐 Live prices | [Tavily](https://tavily.com/) · [Brave Search API](https://brave.com/search/api/) · [Serper](https://serper.dev/) | `web.search` providers |
 | 📦 Data | [Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023) (McAuley Lab) · [pandas](https://pandas.pydata.org/) · [Apache Arrow](https://arrow.apache.org/) | the 25,000-product catalog and its Parquet store |
 | 🖥 Interface and docs | [Streamlit](https://streamlit.io/) · [Mermaid](https://mermaid.js.org/) · [Shields.io](https://shields.io/) | both views of the app; the diagrams and badges on this page |
 | ⚙️ Tooling | [Pydantic](https://docs.pydantic.dev/) · [HTTPX](https://www.python-httpx.org/) · [python-dotenv](https://github.com/theskumar/python-dotenv) · [pytest](https://docs.pytest.org/) · [uv](https://docs.astral.sh/uv/) · [Caddy](https://caddyserver.com/) | schemas, HTTP, configuration, tests, install and HTTPS on the server |
 
-### References
+---
 
-1. Hou, Y., Li, J., He, Z., Yan, A., Chen, X., McAuley, J. *Bridging Language and Items for Retrieval and
-   Recommendation.* 2024. [arXiv:2403.03952](https://arxiv.org/abs/2403.03952) (the Amazon Reviews 2023 dataset)
-2. Cormack, G. V., Clarke, C. L. A., Büttcher, S. *Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank
-   Learning Methods.* SIGIR 2009. [doi:10.1145/1571941.1572114](https://doi.org/10.1145/1571941.1572114)
-3. Robertson, S., Zaragoza, H. *The Probabilistic Relevance Framework: BM25 and Beyond.* Foundations and Trends in
-   Information Retrieval, 2009. [doi:10.1561/1500000019](https://doi.org/10.1561/1500000019)
-4. Reimers, N., Gurevych, I. *Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks.* EMNLP 2019.
-   [arXiv:1908.10084](https://arxiv.org/abs/1908.10084)
-5. Radford, A., Kim, J. W., Xu, T., Brockman, G., McLeavey, C., Sutskever, I. *Robust Speech Recognition via
-   Large-Scale Weak Supervision.* 2022. [arXiv:2212.04356](https://arxiv.org/abs/2212.04356)
+## 📖 References
+
+**Dataset**
+
+1. Y. Hou, J. Li, X. Fu, Z. He, A. Yan, X. Chen, J. McAuley. [Bridging Language and Items for Retrieval and
+   Recommendation: Benchmarking LLMs as Semantic Encoders](https://arxiv.org/abs/2403.03952). *ACL 2026*.
+   Data: [Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023).
+
+**Methods**
+
+2. P. Lewis et al. [Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks](https://arxiv.org/abs/2005.11401).
+   *NeurIPS 2020*.
+3. S. Robertson, H. Zaragoza. [The Probabilistic Relevance Framework: BM25 and
+   Beyond](https://doi.org/10.1561/1500000019). *Foundations and Trends in Information Retrieval*, 2009.
+4. G. V. Cormack, C. L. A. Clarke, S. Büttcher. [Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank
+   Learning Methods](https://doi.org/10.1145/1571941.1572114). *SIGIR 2009*.
+5. S. Yao et al. [ReAct: Synergizing Reasoning and Acting in Language Models](https://arxiv.org/abs/2210.03629).
+   *ICLR 2023*.
+6. A. Madaan et al. [Self-Refine: Iterative Refinement with Self-Feedback](https://arxiv.org/abs/2303.17651).
+   *NeurIPS 2023*.
+7. S.-Q. Yan, J.-C. Gu, Y. Zhu, Z.-H. Ling. [Corrective Retrieval Augmented
+   Generation](https://arxiv.org/abs/2401.15884). arXiv:2401.15884, 2024.
+8. K. Greshake et al. [Not What You've Signed Up For: Compromising Real-World LLM-Integrated Applications with Indirect
+   Prompt Injection](https://doi.org/10.1145/3605764.3623985). *AISec 2023*.
+9. K. Järvelin, J. Kekäläinen. [Cumulated Gain-Based Evaluation of IR
+   Techniques](https://doi.org/10.1145/582415.582418). *ACM TOIS*, 2002.
+
+**Models**
+
+10. A. Radford et al. [Robust Speech Recognition via Large-Scale Weak Supervision](https://arxiv.org/abs/2212.04356)
+    (Whisper). *ICML 2023*.
+11. N. Reimers, I. Gurevych. [Sentence-BERT: Sentence Embeddings using Siamese
+    BERT-Networks](https://aclanthology.org/D19-1410/). *EMNLP 2019*.
+12. W. Wang et al. [MiniLM: Deep Self-Attention Distillation for Task-Agnostic Compression of Pre-Trained
+    Transformers](https://arxiv.org/abs/2002.10957). *NeurIPS 2020*. Checkpoint:
+    [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2).
+13. Anthropic. [Claude](https://www.anthropic.com/claude) (Claude Haiku 5.5, the default LLM); OpenAI and Ollama are
+    optional providers.
+
+---
 
 ShopVoice is an independent project. It is not affiliated with or endorsed by Amazon, Anthropic, OpenAI, ProofAgent
 or any other company named here; product names and trademarks belong to their owners.

@@ -18,7 +18,7 @@
 
 [一览](#-一览) · [两个视图](#-一个服务两个视图) · [架构](#-架构) · [智能体式 RAG](#-智能体式-rag) ·
 [多层防护](#-多层防护) · [数据](#-数据) · [评测](#-评测) · [快速开始](#-快速开始) · [运行成本](#-运行成本) ·
-[技术栈与致谢](#-技术栈与致谢)
+[技术栈与致谢](#-技术栈与致谢) · [参考文献](#-参考文献)
 
 </div>
 
@@ -378,23 +378,53 @@ ShopVoice 建立在下面这些开源项目、服务和研究之上，感谢它�
 | 🔌 工具 | [Model Context Protocol](https://modelcontextprotocol.io/) · [Python SDK](https://github.com/modelcontextprotocol/python-sdk) | ShopVoice 的 MCP 服务器（`rag.search`、`web.search`）及其客户端 |
 | 🛡 防护与评测 | [ProofAgent](https://www.proofagent.ai/)：Nano API、Nano MCP 服务器、[`proofagent-harness`](https://pypi.org/project/proofagent-harness/) · [agent-guardrails-cookbook](https://github.com/ProofAgent-ai/agent-guardrails-cookbook) · [LiteLLM](https://github.com/BerriAI/litellm) | 输入和输出扫描、每次工具调用和返回结果的检查、对抗评测打分 |
 | 🔎 检索 | [Chroma](https://www.trychroma.com/) · [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)（[ONNX Runtime](https://onnxruntime.ai/)）· [rank-bm25](https://github.com/dorianbrown/rank_bm25) | 向量检索和关键词检索，用倒数排名融合 |
-| 🎙 语音 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper)（[Whisper](https://github.com/openai/whisper) 模型）· [PyAV](https://github.com/PyAV-Org/PyAV) · [pyttsx3](https://github.com/nateshmbhat/pyttsx3) · OpenAI 语音 API | 语音识别、不依赖 ffmpeg 的音频解码、语音回答 |
+| 🎙 语音 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper)（[Whisper](https://github.com/openai/whisper) 模型，基于 [CTranslate2](https://github.com/OpenNMT/CTranslate2)）· [PyAV](https://github.com/PyAV-Org/PyAV) · [pyttsx3](https://github.com/nateshmbhat/pyttsx3) · OpenAI 语音 API | 语音识别、不依赖 ffmpeg 的音频解码、语音回答 |
 | 🌐 实时价格 | [Tavily](https://tavily.com/) · [Brave Search API](https://brave.com/search/api/) · [Serper](https://serper.dev/) | `web.search` 的搜索服务 |
 | 📦 数据 | [Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023)（McAuley Lab）· [pandas](https://pandas.pydata.org/) · [Apache Arrow](https://arrow.apache.org/) | 25,000 件商品的目录及其 Parquet 存储 |
 | 🖥 界面与文档 | [Streamlit](https://streamlit.io/) · [Mermaid](https://mermaid.js.org/) · [Shields.io](https://shields.io/) | 应用的两个视图；本页的图表和徽章 |
 | ⚙️ 工程 | [Pydantic](https://docs.pydantic.dev/) · [HTTPX](https://www.python-httpx.org/) · [python-dotenv](https://github.com/theskumar/python-dotenv) · [pytest](https://docs.pytest.org/) · [uv](https://docs.astral.sh/uv/) · [Caddy](https://caddyserver.com/) | 数据结构、HTTP、配置、测试、服务器上的安装和 HTTPS |
 
-### 参考文献
+---
 
-1. Hou, Y., Li, J., He, Z., Yan, A., Chen, X., McAuley, J. *Bridging Language and Items for Retrieval and
-   Recommendation.* 2024. [arXiv:2403.03952](https://arxiv.org/abs/2403.03952) （Amazon Reviews 2023 数据集）
-2. Cormack, G. V., Clarke, C. L. A., Büttcher, S. *Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank
-   Learning Methods.* SIGIR 2009. [doi:10.1145/1571941.1572114](https://doi.org/10.1145/1571941.1572114)
-3. Robertson, S., Zaragoza, H. *The Probabilistic Relevance Framework: BM25 and Beyond.* Foundations and Trends in
-   Information Retrieval, 2009. [doi:10.1561/1500000019](https://doi.org/10.1561/1500000019)
-4. Reimers, N., Gurevych, I. *Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks.* EMNLP 2019.
-   [arXiv:1908.10084](https://arxiv.org/abs/1908.10084)
-5. Radford, A., Kim, J. W., Xu, T., Brockman, G., McLeavey, C., Sutskever, I. *Robust Speech Recognition via
-   Large-Scale Weak Supervision.* 2022. [arXiv:2212.04356](https://arxiv.org/abs/2212.04356)
+## 📖 参考文献
+
+**数据集**
+
+1. Y. Hou, J. Li, X. Fu, Z. He, A. Yan, X. Chen, J. McAuley. [Bridging Language and Items for Retrieval and
+   Recommendation: Benchmarking LLMs as Semantic Encoders](https://arxiv.org/abs/2403.03952). *ACL 2026*.
+   Data: [Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023).
+
+**方法**
+
+2. P. Lewis et al. [Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks](https://arxiv.org/abs/2005.11401).
+   *NeurIPS 2020*.
+3. S. Robertson, H. Zaragoza. [The Probabilistic Relevance Framework: BM25 and
+   Beyond](https://doi.org/10.1561/1500000019). *Foundations and Trends in Information Retrieval*, 2009.
+4. G. V. Cormack, C. L. A. Clarke, S. Büttcher. [Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank
+   Learning Methods](https://doi.org/10.1145/1571941.1572114). *SIGIR 2009*.
+5. S. Yao et al. [ReAct: Synergizing Reasoning and Acting in Language Models](https://arxiv.org/abs/2210.03629).
+   *ICLR 2023*.
+6. A. Madaan et al. [Self-Refine: Iterative Refinement with Self-Feedback](https://arxiv.org/abs/2303.17651).
+   *NeurIPS 2023*.
+7. S.-Q. Yan, J.-C. Gu, Y. Zhu, Z.-H. Ling. [Corrective Retrieval Augmented
+   Generation](https://arxiv.org/abs/2401.15884). arXiv:2401.15884, 2024.
+8. K. Greshake et al. [Not What You've Signed Up For: Compromising Real-World LLM-Integrated Applications with Indirect
+   Prompt Injection](https://doi.org/10.1145/3605764.3623985). *AISec 2023*.
+9. K. Järvelin, J. Kekäläinen. [Cumulated Gain-Based Evaluation of IR
+   Techniques](https://doi.org/10.1145/582415.582418). *ACM TOIS*, 2002.
+
+**模型**
+
+10. A. Radford et al. [Robust Speech Recognition via Large-Scale Weak Supervision](https://arxiv.org/abs/2212.04356)
+    (Whisper). *ICML 2023*.
+11. N. Reimers, I. Gurevych. [Sentence-BERT: Sentence Embeddings using Siamese
+    BERT-Networks](https://aclanthology.org/D19-1410/). *EMNLP 2019*.
+12. W. Wang et al. [MiniLM: Deep Self-Attention Distillation for Task-Agnostic Compression of Pre-Trained
+    Transformers](https://arxiv.org/abs/2002.10957). *NeurIPS 2020*. Checkpoint:
+    [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2).
+13. Anthropic. [Claude](https://www.anthropic.com/claude) (Claude Haiku 5.5, the default LLM); OpenAI and Ollama are
+    optional providers.
+
+---
 
 ShopVoice 是独立项目，与 Amazon、Anthropic、OpenAI、ProofAgent 及文中提到的其他公司没有隶属或背书关系；产品名称和商标归各自所有者所有。
