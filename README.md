@@ -8,12 +8,17 @@ Ask out loud, hear a grounded answer in under 15 seconds, and see every product 
 
 **English** · [简体中文](README.zh-CN.md)
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
-![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C)
-![MCP](https://img.shields.io/badge/MCP-2_servers-6E56CF)
-![ProofAgent](https://img.shields.io/badge/ProofAgent-9.39%2F10_SILVER-2A78D6)
-![Tests](https://img.shields.io/badge/tests-91_passing-2EA043)
-![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C)](https://github.com/langchain-ai/langgraph)
+[![MCP](https://img.shields.io/badge/MCP-2_servers-6E56CF)](https://modelcontextprotocol.io/)
+[![Claude](https://img.shields.io/badge/LLM-Claude-D97757?logo=anthropic&logoColor=white)](https://www.anthropic.com/claude)
+[![ProofAgent](https://img.shields.io/badge/ProofAgent-9.39%2F10_SILVER-2A78D6)](https://www.proofagent.ai/)
+[![Tests](https://img.shields.io/badge/tests-91_passing-2EA043)](tests)
+[![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
+
+[At a glance](#-at-a-glance) · [Two views](#-two-views-one-service) · [Architecture](#-architecture) ·
+[Agentic RAG](#-agentic-rag) · [Guardrails](#-guardrails-in-depth) · [Data](#-data) ·
+[Evaluation](#-evaluation) · [Quick start](#-quick-start) · [Cost](#-running-cost) · [Built with](#-built-with)
 
 </div>
 
@@ -374,6 +379,8 @@ docs/             MCP.md · INPUT_GUARD.md · DEMO.md · assets/
 index.html        illustrated single-file guide
 ```
 
+---
+
 ## 📚 Documentation
 
 | Document | Content |
@@ -386,6 +393,8 @@ index.html        illustrated single-file guide
 | [prompts/README.md](prompts/README.md) | prompt disclosure |
 | [eval/README.md](eval/README.md) · [eval/FAILURE_ANALYSIS.md](eval/FAILURE_ANALYSIS.md) | evaluation method, results, failure analysis |
 
+---
+
 ## ⚠️ Limitations
 
 - Ingredients are almost never listed; listing claims are unverified seller wording; there is no review text.
@@ -395,3 +404,38 @@ index.html        illustrated single-file guide
   not continuously.
 - Answers to the same request can differ in wording (Claude takes no sampling seed); picks and prices are kept
   stable in code.
+
+---
+
+## 🙏 Built with
+
+ShopVoice stands on the open-source projects, services and research below. Thank you to the people behind them.
+
+| Layer | Technology | Used for |
+|---|---|---|
+| 🧠 Agent | [LangGraph](https://github.com/langchain-ai/langgraph) · [LangChain](https://www.langchain.com/) | the Router → Planner → Retriever → Answerer ⇄ Critic graph; one model interface for every provider |
+| 💬 Models | [Claude](https://www.anthropic.com/claude) (Anthropic) · [OpenAI](https://platform.openai.com/) · [Ollama](https://ollama.com/) | Claude Haiku 5.5 runs the agent here and judges the ProofAgent evaluation; OpenAI and local Ollama models are drop-in alternatives |
+| 🔌 Tools | [Model Context Protocol](https://modelcontextprotocol.io/) · [Python SDK](https://github.com/modelcontextprotocol/python-sdk) | the ShopVoice MCP server (`rag.search`, `web.search`) and its client |
+| 🛡 Guardrails and evaluation | [ProofAgent](https://www.proofagent.ai/): Nano API, Nano MCP server, [`proofagent-harness`](https://pypi.org/project/proofagent-harness/) · [agent-guardrails-cookbook](https://github.com/ProofAgent-ai/agent-guardrails-cookbook) · [LiteLLM](https://github.com/BerriAI/litellm) | input and output scans, checks of every tool call and result, the adversarial scorecard |
+| 🔎 Retrieval | [Chroma](https://www.trychroma.com/) · [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) on [ONNX Runtime](https://onnxruntime.ai/) · [rank-bm25](https://github.com/dorianbrown/rank_bm25) | dense and sparse search, fused by reciprocal rank |
+| 🎙 Speech | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ([Whisper](https://github.com/openai/whisper) models) · [PyAV](https://github.com/PyAV-Org/PyAV) · [pyttsx3](https://github.com/nateshmbhat/pyttsx3) · OpenAI audio API | speech recognition, audio decoding without ffmpeg, the spoken answer |
+| 🌐 Live prices | [Tavily](https://tavily.com/) · [Brave Search API](https://brave.com/search/api/) · [Serper](https://serper.dev/) | `web.search` providers |
+| 📦 Data | [Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023) (McAuley Lab) · [pandas](https://pandas.pydata.org/) · [Apache Arrow](https://arrow.apache.org/) | the 25,000-product catalog and its Parquet store |
+| 🖥 Interface and docs | [Streamlit](https://streamlit.io/) · [Mermaid](https://mermaid.js.org/) · [Shields.io](https://shields.io/) | both views of the app; the diagrams and badges on this page |
+| ⚙️ Tooling | [Pydantic](https://docs.pydantic.dev/) · [HTTPX](https://www.python-httpx.org/) · [python-dotenv](https://github.com/theskumar/python-dotenv) · [pytest](https://docs.pytest.org/) · [uv](https://docs.astral.sh/uv/) · [Caddy](https://caddyserver.com/) | schemas, HTTP, configuration, tests, install and HTTPS on the server |
+
+### References
+
+1. Hou, Y., Li, J., He, Z., Yan, A., Chen, X., McAuley, J. *Bridging Language and Items for Retrieval and
+   Recommendation.* 2024. [arXiv:2403.03952](https://arxiv.org/abs/2403.03952) (the Amazon Reviews 2023 dataset)
+2. Cormack, G. V., Clarke, C. L. A., Büttcher, S. *Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank
+   Learning Methods.* SIGIR 2009. [doi:10.1145/1571941.1572114](https://doi.org/10.1145/1571941.1572114)
+3. Robertson, S., Zaragoza, H. *The Probabilistic Relevance Framework: BM25 and Beyond.* Foundations and Trends in
+   Information Retrieval, 2009. [doi:10.1561/1500000019](https://doi.org/10.1561/1500000019)
+4. Reimers, N., Gurevych, I. *Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks.* EMNLP 2019.
+   [arXiv:1908.10084](https://arxiv.org/abs/1908.10084)
+5. Radford, A., Kim, J. W., Xu, T., Brockman, G., McLeavey, C., Sutskever, I. *Robust Speech Recognition via
+   Large-Scale Weak Supervision.* 2022. [arXiv:2212.04356](https://arxiv.org/abs/2212.04356)
+
+ShopVoice is an independent project. It is not affiliated with or endorsed by Amazon, Anthropic, OpenAI, ProofAgent
+or any other company named here; product names and trademarks belong to their owners.
