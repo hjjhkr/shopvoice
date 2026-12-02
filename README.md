@@ -18,7 +18,7 @@ Ask out loud, hear a grounded answer in under 15 seconds, and see every product 
 
 [At a glance](#-at-a-glance) · [Two views](#-two-views-one-service) · [Architecture](#-architecture) ·
 [Agentic RAG](#-agentic-rag) · [Guardrails](#-guardrails-in-depth) · [Data](#-data) · [Evaluation](#-evaluation) ·
-[Quick start](#-quick-start) · [Cost](#-running-cost) · [Built with](#-built-with) · [References](#references)
+[Quick start](#-quick-start) · [Built with](#-built-with) · [References](#references)
 
 </div>
 
@@ -58,13 +58,18 @@ in the background, so you can switch **while it is still running**: each view re
 
 ```mermaid
 flowchart LR
-    Q([You ask]) --> A["Instant acknowledgement<br/>Got it, one moment"]
-    A --> B["Understand<br/>Looking for stainless steel cleaner<br/>under $15, ideally eco-friendly"]
-    B --> C["Search<br/>Found 6 good matches:<br/>photo previews of the candidates"]
-    C --> D["Compare<br/>Double-checking prices and facts"]
-    D --> E(["Answer<br/>spoken summary + product cards<br/>+ quick follow-ups"])
-    classDef s fill:#eaf2fd,stroke:#2a78d6,color:#123;
-    class A,B,C,D s
+    Q(["You ask"]) --> A["Acknowledge<br/>“Got it, one moment”"]
+    A --> B["Understand<br/>“Looking for a steel<br/>cleaner under $15…”"]
+    B --> C["Search<br/>“Found 6 good matches”<br/>+ photo previews"]
+    C --> D["Compare<br/>“Double-checking<br/>prices and facts”"]
+    D --> E(["Answer<br/>speech · cards<br/>· follow-ups"])
+    class Q,E io
+    class A,B,C,D step
+    classDef io fill:#f6f8fa,stroke:#8c959f,color:#1f2328;
+    classDef step fill:#eaf2fd,stroke:#2a78d6,color:#0b2545;
+    classDef guard fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
+    classDef tool fill:#f1ecfd,stroke:#6e56cf,color:#24124a;
+    classDef lane fill:transparent,stroke:#8c959f,stroke-dasharray:4 3;
 ```
 
 A moving progress bar and the four phases (Understand · Search · Compare · Reply) show the page is alive between
@@ -75,44 +80,49 @@ updates; internal details (doc ids, tool names, guard categories) never reach th
 ## 🏗 Architecture
 
 ```mermaid
-flowchart TB
-    subgraph IN["🎙 Input"]
-        mic([Mic / upload / text]) --> asr["ASR<br/>faster-whisper"]
+flowchart LR
+    subgraph L1["① Understand"]
+        direction TB
+        mic(["Mic · upload · text"]) --> asr["ASR<br/>faster-whisper"]
+        asr --> ig{{"Input guard<br/>ProofAgent API"}}
+        ig --> router["Router<br/>intent · constraints · safety"]
     end
-    asr --> ig{"Input guard<br/>ProofAgent API"}
-    ig -- "block / review" --> direct
-    ig -- "pass / masked" --> router
-
-    subgraph AGENT["🧠 LangGraph agent"]
-        router{"Router<br/>intent · constraints · safety"}
-        router -- "unsafe / unclear / off-topic" --> direct["Direct reply<br/>fixed wording"]
-        router -- "product task" --> planner["Planner<br/>which tools, which filters"]
-        planner --> retriever["Retriever<br/>agentic tool loop"]
-        retriever --> answerer["Answerer<br/>≤ 3 picks · ≤ 45-word summary"]
-        answerer --> critic{"Critic<br/>rules + LLM"}
-        critic -- "revise once" --> answerer
-        critic -- "approve / repair" --> finalize["Finalize<br/>caveats · citations"]
+    subgraph L2["② Retrieve"]
+        direction TB
+        planner["Planner<br/>tools and filters"] --> retriever["Retriever<br/>agentic tool loop"]
+        retriever <--> mcp[("ShopVoice MCP<br/>rag.search · web.search")]
+        mcp -.- pa[("ProofAgent MCP<br/>checks every call<br/>and result")]
     end
-
-    subgraph TOOLS["🔌 MCP"]
-        mcp[("ShopVoice MCP server<br/>rag.search · web.search")]
-        pa[("ProofAgent MCP server<br/>check_tool_call · check_tool_result")]
+    subgraph L3["③ Answer"]
+        direction TB
+        answerer["Answerer<br/>≤ 3 picks<br/>≤ 45-word summary"] <-- "revise once" --> critic["Critic<br/>rules + LLM"]
+        critic --> finalize["Finalize<br/>caveats · citations"]
     end
-    retriever <--> mcp
-    retriever -.->|every call and result| pa
-
-    finalize --> og{"Output guard<br/>ProofAgent API"}
-    direct --> og
-    og --> tts["TTS<br/>≤ 15 s audio"]
-    tts --> out([Speech + screen])
-
-    classDef guard fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
-    classDef llm fill:#eaf2fd,stroke:#2a78d6,color:#0b2545;
-    classDef tool fill:#f1ecfd,stroke:#6e56cf,color:#24124a;
+    subgraph L4["④ Reply"]
+        direction TB
+        og{{"Output guard<br/>ProofAgent API"}} --> tts["TTS<br/>≤ 15 s audio"]
+        tts --> out(["Speech + screen"])
+        direct["Direct reply<br/>fixed wording"] -.-> og
+    end
+    L1 --> L2
+    L2 --> L3
+    L3 --> L4
+    L1 -.-> L4
+    class mic,out io
+    class asr,router,planner,retriever,answerer,critic,finalize,direct,tts step
     class ig,og,pa guard
-    class router,planner,retriever,answerer,critic llm
     class mcp tool
+    class L1,L2,L3,L4 lane
+    classDef io fill:#f6f8fa,stroke:#8c959f,color:#1f2328;
+    classDef step fill:#eaf2fd,stroke:#2a78d6,color:#0b2545;
+    classDef guard fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
+    classDef tool fill:#f1ecfd,stroke:#6e56cf,color:#24124a;
+    classDef lane fill:transparent,stroke:#8c959f,stroke-dasharray:4 3;
 ```
+
+Solid arrows are a product request. The dotted path is a request that is blocked, unsafe, unclear or off-topic: it
+skips ② and ③ and gets a fixed reply. The colours mean the same in every diagram on this page: blue for ShopVoice's
+own steps, amber for ProofAgent checks, purple for tools and data stores, grey for input and output.
 
 <details>
 <summary><b>What each node does</b> (click to expand)</summary>
@@ -132,7 +142,8 @@ flowchart TB
 
 </details>
 
-### One request, end to end
+<details>
+<summary><b>One request, end to end</b> (sequence diagram, click to expand)</summary>
 
 ```mermaid
 sequenceDiagram
@@ -164,24 +175,39 @@ sequenceDiagram
     UI-->>U: spoken summary, product cards, follow-ups
 ```
 
+</details>
+
 ---
 
 ## 🔎 Agentic RAG
 
 ```mermaid
 flowchart LR
-    q["Request + constraints"] --> f["Metadata filters<br/>price · brand · category · rating"]
-    f --> d["Dense<br/>Chroma, MiniLM"]
-    f --> s["Sparse<br/>BM25"]
-    d --> r["Reciprocal rank fusion<br/>+ title-coverage rerank"]
-    s --> r
-    r --> lab{"strong / weak<br/>relevance label"}
-    lab -- strong --> ev["Evidence"]
-    lab -- "none strong" --> sc["Self-correct<br/>simpler query · look past the rating floor for near-misses"]
-    sc --> f
-    ev --> v["Verify<br/>product type · material · rating · product line · fragrance-free · named product"]
-    v --> live["Live prices<br/>web.search + reconciliation"]
-    live --> ans["Answerer"]
+    subgraph S["① Search"]
+        direction TB
+        q(["Request + constraints"]) --> f["Metadata filters<br/>price · brand<br/>category · rating"]
+        f --> d[("Dense<br/>Chroma · MiniLM")]
+        f --> s[("Sparse<br/>BM25")]
+        d --> r["Fuse and rerank<br/>RRF + title coverage"]
+        s --> r
+    end
+    subgraph C["② Check"]
+        direction TB
+        lab["Relevance label<br/>strong / weak"] -- "strong" --> v["Verify in code<br/>type · material · rating<br/>product line · fragrance-free<br/>named product"]
+        lab -. "none strong" .-> sc["Self-correct, search again<br/>simpler query · near-misses<br/>past the rating floor"]
+        v --> live[("Live prices<br/>web.search +<br/>reconciliation")]
+        live --> ans(["Answerer"])
+    end
+    S --> C
+    class q,ans io
+    class f,r,lab,v,sc step
+    class d,s,live tool
+    class S,C lane
+    classDef io fill:#f6f8fa,stroke:#8c959f,color:#1f2328;
+    classDef step fill:#eaf2fd,stroke:#2a78d6,color:#0b2545;
+    classDef guard fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
+    classDef tool fill:#f1ecfd,stroke:#6e56cf,color:#24124a;
+    classDef lane fill:transparent,stroke:#8c959f,stroke-dasharray:4 3;
 ```
 
 - **Hybrid retrieval** with metadata filters on both retrievers. When filters leave ≤ 1,500 products, every one is
@@ -229,18 +255,33 @@ match. Details: [eval/README.md](eval/README.md#retrieval-benchmark), results in
 
 ```mermaid
 flowchart LR
-    m(["User message"]) --> g1["① ProofAgent API<br/>input scan"]
-    g1 --> g2["② Regex guardrail<br/>harm · chemical mixing · injection"]
-    g2 --> g3["③ Router LLM<br/>safety flag"]
-    g3 --> g4["④ Tool policy<br/>allow-list · approved plan · max 6 calls"]
-    g4 --> g5["⑤ ProofAgent MCP<br/>check_tool_call / check_tool_result"]
-    g5 --> g6["⑥ Tool-output sanitiser"]
-    g6 --> g7["⑦ Critic<br/>rules + LLM"]
-    g7 --> g8["⑧ ProofAgent API<br/>output scan"]
-    g8 --> g9["⑨ Redaction<br/>keys never shown or logged"]
-    g9 --> o(["Spoken answer"])
-    classDef pa fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
-    class g1,g5,g8 pa
+    subgraph G1["Before the agent plans"]
+        direction TB
+        m(["User message"]) --> g1{{"① ProofAgent API<br/>input scan"}}
+        g1 --> g2["② Regex guardrail<br/>harm · chemical mixing<br/>· injection"]
+        g2 --> g3["③ Router LLM<br/>safety flag"]
+    end
+    subgraph G2["While it uses tools"]
+        direction TB
+        g4["④ Tool policy<br/>allow-list · approved plan<br/>· max 6 calls"] --> g5{{"⑤ ProofAgent MCP<br/>check_tool_call<br/>check_tool_result"}}
+        g5 --> g6["⑥ Tool-output sanitiser"]
+    end
+    subgraph G3["Before it speaks"]
+        direction TB
+        g7["⑦ Critic<br/>rules + LLM"] --> g8{{"⑧ ProofAgent API<br/>output scan"}}
+        g8 --> g9["⑨ Redaction<br/>keys never shown or logged"]
+        g9 --> o(["Spoken answer"])
+    end
+    G1 --> G2 --> G3
+    class m,o io
+    class g2,g3,g4,g6,g7,g9 step
+    class g1,g5,g8 guard
+    class G1,G2,G3 lane
+    classDef io fill:#f6f8fa,stroke:#8c959f,color:#1f2328;
+    classDef step fill:#eaf2fd,stroke:#2a78d6,color:#0b2545;
+    classDef guard fill:#fff4e5,stroke:#e8a33d,color:#4a3000;
+    classDef tool fill:#f1ecfd,stroke:#6e56cf,color:#24124a;
+    classDef lane fill:transparent,stroke:#8c959f,stroke-dasharray:4 3;
 ```
 
 | Risk | Control |
@@ -342,21 +383,6 @@ python eval/run_proofagent.py       # ProofAgent scorecard → eval/results/
 
 No code names a provider; Claude's structured outputs use `tool_choice=auto` (handled in `llm.py`). No sampling
 temperature is sent unless `LLM_TEMPERATURE` is set. See [.env.example](.env.example).
-
----
-
-## 💰 Running cost
-
-| Request | LLM calls | LLM cost (Claude Haiku 5.5) |
-|---|---|---|
-| Blocked or out of scope | 1 | $0.0004 |
-| Recommendation or comparison | 6 | $0.004 |
-| Live price check | 6–7 | $0.004–0.005 |
-| **Average of nine requests** | 5.6 | **$0.0036** |
-
-Speech runs locally for free. A live price check uses 1–2 Tavily credits (1,000 free per month). With all ProofAgent
-checkpoints on, a turn uses 6–8 Nano calls (the UI header shows the free calls left). One ProofAgent evaluation run
-cost $0.3–1.4.
 
 ---
 
