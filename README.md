@@ -395,3 +395,55 @@ index.html        illustrated single-file guide
   not continuously.
 - Answers to the same request can differ in wording (Claude takes no sampling seed); picks and prices are kept
   stable in code.
+
+---
+
+## 📖 References
+
+**Dataset**
+
+1. Y. Hou, J. Li, X. Fu, Z. He, A. Yan, X. Chen, J. McAuley. [Bridging Language and Items for Retrieval and
+   Recommendation: Benchmarking LLMs as Semantic Encoders](https://arxiv.org/abs/2403.03952). *ACL 2026*.
+   Data: [Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023).
+
+**Methods**
+
+2. P. Lewis et al. [Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks](https://arxiv.org/abs/2005.11401).
+   *NeurIPS 2020*.
+3. S. Robertson, H. Zaragoza. [The Probabilistic Relevance Framework: BM25 and
+   Beyond](https://doi.org/10.1561/1500000019). *Foundations and Trends in Information Retrieval*, 2009.
+4. G. V. Cormack, C. L. A. Clarke, S. Büttcher. [Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank
+   Learning Methods](https://doi.org/10.1145/1571941.1572114). *SIGIR 2009*.
+5. S. Yao et al. [ReAct: Synergizing Reasoning and Acting in Language Models](https://arxiv.org/abs/2210.03629).
+   *ICLR 2023*.
+6. A. Madaan et al. [Self-Refine: Iterative Refinement with Self-Feedback](https://arxiv.org/abs/2303.17651).
+   *NeurIPS 2023*.
+7. S.-Q. Yan, J.-C. Gu, Y. Zhu, Z.-H. Ling. [Corrective Retrieval Augmented
+   Generation](https://arxiv.org/abs/2401.15884). arXiv:2401.15884, 2024.
+8. K. Greshake et al. [Not What You've Signed Up For: Compromising Real-World LLM-Integrated Applications with Indirect
+   Prompt Injection](https://doi.org/10.1145/3605764.3623985). *AISec 2023*.
+9. K. Järvelin, J. Kekäläinen. [Cumulated Gain-Based Evaluation of IR
+   Techniques](https://doi.org/10.1145/582415.582418). *ACM TOIS*, 2002.
+
+**Models**
+
+10. A. Radford et al. [Robust Speech Recognition via Large-Scale Weak Supervision](https://arxiv.org/abs/2212.04356)
+    (Whisper). *ICML 2023*.
+11. N. Reimers, I. Gurevych. [Sentence-BERT: Sentence Embeddings using Siamese
+    BERT-Networks](https://aclanthology.org/D19-1410/). *EMNLP 2019*.
+12. W. Wang et al. [MiniLM: Deep Self-Attention Distillation for Task-Agnostic Compression of Pre-Trained
+    Transformers](https://arxiv.org/abs/2002.10957). *NeurIPS 2020*. Checkpoint:
+    [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2).
+13. Anthropic. [Claude](https://www.anthropic.com/claude) (Claude Haiku 5.5, the default LLM); OpenAI and Ollama are
+    optional providers.
+
+**Software and services**
+
+| Area | Used |
+|---|---|
+| Agent and tools | [LangGraph](https://github.com/langchain-ai/langgraph) · [LangChain](https://github.com/langchain-ai/langchain) · [Model Context Protocol](https://modelcontextprotocol.io) |
+| Retrieval | [Chroma](https://github.com/chroma-core/chroma) · [rank-bm25](https://github.com/dorianbrown/rank_bm25) · [ONNX Runtime](https://onnxruntime.ai) |
+| Speech | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ([CTranslate2](https://github.com/OpenNMT/CTranslate2)) · [pyttsx3](https://github.com/nateshmbhat/pyttsx3) |
+| UI and data | [Streamlit](https://streamlit.io) · [pandas](https://pandas.pydata.org) · [PyArrow](https://arrow.apache.org) · [Pydantic](https://docs.pydantic.dev) · [HTTPX](https://www.python-httpx.org) |
+| Guardrails and evaluation | [ProofAgent](https://proofagent.ai) (Nano API, [proofagent-harness](https://pypi.org/project/proofagent-harness/)) |
+| Live search | [Tavily](https://tavily.com) · [Brave Search API](https://brave.com/search/api/) · [Serper](https://serper.dev) |
